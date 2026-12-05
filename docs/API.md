@@ -41,6 +41,11 @@ e é preciso ter acesso a esse módulo (senão, `403`). As rotas `/api/manutenca
 | GET | `/api/usuarios` | gestor | Lista os usuários (o master vê todos; o admin vê quem usa os módulos que ele administra). `?modulo=OFICIOS` filtra por quem tem acesso ao módulo |
 | POST | `/api/usuarios` | gestor | Cria um usuário já habilitado nos módulos (`modulos`: lista de `{modulo, perfil}`). Só o master cria administradores e masters (`master: true`) |
 | PATCH | `/api/usuarios/{id}` | gestor | Altera nome, login, situação, senha, `master` ou o acesso (`modulos`). Trocar a senha encerra as sessões da pessoa |
+| GET | `/api/usuarios/cargos` | gestor | Cargos da unidade na ordem do campo de seleção: `valor` (código gravado em `cargo`), `rotulo` e `grupo` |
+
+**Cargo** (`cargo` em `POST` e `PATCH /api/usuarios`): um `valor` da lista é gravado; vazio ou `null` apaga; ausente
+(no `PATCH`) mantém; qualquer outro valor dá `422` "Cargo inválido". `UsuarioOut` traz `cargo` (o código) e
+`cargo_rotulo` (o nome, que vai no bloco de assinatura dos documentos). O cargo não dá acesso a nada.
 
 **gestor** = `MASTER` ou administrador de algum módulo. O administrador de um módulo só altera o acesso a **esse**
 módulo, e só altera nome, login, senha e situação de quem usa apenas módulos que ele administra (veja `REGRAS.md`).
@@ -179,8 +184,27 @@ ao Planner na emissão (só para quem usa o Planner).
 | PATCH · DELETE | `/api/documentos/pastas/{id}` | admin | Renomeia, descreve, desativa (`ativo`); apaga (os documentos ficam sem pasta) |
 | GET | `/api/documentos/timbrado` | todos | Se há cabeçalho e marca-d'água, e a cidade/UF da data |
 | GET · PUT · DELETE | `/api/documentos/timbrado/{cabecalho\|fundo}` | todos · admin · admin | Imagem; envia (PNG/JPG, até 5 MB, campo `arquivo`); remove |
+| POST | `/api/documentos/modelos/imagens` | todos | Imagem para o texto de um documento (PNG ou JPG, até 15 MB, campo `arquivo`); devolve `id` e a linha `[imagem N]` |
+| GET | `/api/documentos/modelos/imagens/{id}` | todos | A imagem |
 | GET | `/api/oficios/{id}/documento/pdf` | quem vê o ofício no Planner | PDF do documento que gerou o ofício (não exige o módulo Documentos) |
 | GET | `/api/publico/verificar/{codigo}` | **sem login** | Verificação: situação, dados de identificação, assinaturas e se o conteúdo é o da emissão (`integro`) |
+
+### Acervo
+
+Os arquivos da instituição e o controle de documentos. Todas as rotas exigem o módulo Documentos.
+
+| Método | Rota | Quem | O que faz |
+|---|---|---|---|
+| GET | `/api/documentos/acervo` | todos | Arquivos (`pasta_id`, `subpastas`, `busca` também no texto, `tipo`, `setor`, `situacao`, `revisao`, `conferir`, `construcao` = `construidos`, `a_construir` ou `ficam`, `pagina`) |
+| GET | `/api/documentos/acervo/resumo` | todos | Totais (vigentes, a conferir, revisão chegando ou vencida, lidos por OCR, construídos) e as opções dos filtros |
+| POST | `/api/documentos/acervo` | redator, admin | Envia um arquivo (`arquivo`, `pasta_id`; título, código, versão e datas saem do arquivo se não vierem) |
+| GET · PATCH · DELETE | `/api/documentos/acervo/{id}` | todos · quem enviou, admin · admin | Ficha (com o que o arquivo vira no app); muda a ficha (marca como conferida); apaga |
+| GET | `/api/documentos/acervo/{id}/arquivo` | todos | O arquivo (o PDF, no documento emitido no app) |
+| POST | `/api/documentos/acervo/{id}/versao` | quem enviou, admin | Versão nova (a atual fica obsoleta) |
+| POST | `/api/documentos/acervo/{id}/obsoleto` · `/vigente` | quem enviou, admin | Tira de uso (com `motivo`) ou volta a valer |
+| POST | `/api/documentos/acervo/{id}/construir` | redator, admin | Constrói o documento no app: rascunho controlado da versão seguinte, na mesma pasta (seções, tabelas, imagens, OCR) |
+| GET | `/api/documentos/acervo/mapa` · `/mapa.xlsx` | todos | O que cada arquivo vigente vira no app (documento, formulário ou arquivo) e por quê |
+| GET | `/api/documentos/acervo/lista-mestra` · `/lista-mestra.xlsx` | todos | Lista mestra: os vigentes com código, versão, emissão e próxima revisão |
 
 ## Outros
 

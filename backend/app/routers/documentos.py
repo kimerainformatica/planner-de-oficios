@@ -15,6 +15,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 from io import BytesIO
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
@@ -58,6 +59,7 @@ from app.schemas_documentos import (
     Verificacao,
 )
 from app.seguranca import verificar_senha
+from app.services import acervo
 from app.services import documentos as regras
 from app.services import limite_login
 from app.services import modelos_documento as modelos
@@ -108,6 +110,12 @@ def _saida(doc: Documento, usuario: Usuario, hoje: date, settings: Settings) -> 
     dados["assinar_como"] = regras.papel_para_assinar(doc, usuario)
     dados["pode_enviar_assinado"] = regras.pode_enviar_assinado(doc, usuario)
     dados["tem_assinado"] = doc.arquivo_assinado is not None
+    dados["acervo_id"] = doc.item_acervo.id if doc.item_acervo is not None else None
+    origem = doc.acervo_origem
+    if origem is not None:  # construído a partir de um arquivo do acervo
+        dados["acervo_origem_id"], dados["acervo_origem_nome"] = origem.id, origem.nome_original or origem.titulo
+        dados["acervo_origem_ocr"] = origem.ocr or (Path(origem.nome_original or "").suffix.lower() == ".pdf"
+                                                    and not origem.pesquisavel)
     dados["pendencias"] = regras.pendencias_para_emitir(doc) if doc.status == StatusDocumento.RASCUNHO else []
     return DocumentoOut.model_validate(dados)
 
@@ -311,7 +319,8 @@ def resumo(db: DbDep, usuario: UsuarioDep, hoje: HojeDep, settings: SettingsDep)
 @router.get("/assinantes", response_model=list[Assinante], summary="Usuários que podem dar o De acordo")
 def assinantes(db: DbDep, usuario: UsuarioDep):
     pessoas = db.scalars(select(Usuario).where(Usuario.ativo.is_(True)).order_by(Usuario.nome)).unique().all()
-    return [p for p in pessoas if p.tem_acesso(Modulo.DOCUMENTOS) and p.id != usuario.id]
+    return [Assinante(id=p.id, nome=p.nome, cargo=p.cargo_rotulo, matricula=p.matricula)  # o cargo pelo nome
+            for p in pessoas if p.tem_acesso(Modulo.DOCUMENTOS) and p.id != usuario.id]
 
 
 @router.get("/timbrado", response_model=TimbradoOut, summary="Situação do timbrado (cabeçalho e marca-d'água)")
@@ -411,13 +420,16 @@ def pdf(documento_id: int, request: Request, db: DbDep, usuario: UsuarioDep, set
              summary="Começa um rascunho do modelo (com os textos do modelo e os dados de quem elabora)")
 def criar(dados: DocumentoCriar, db: DbDep, usuario: UsuarioDep, hoje: HojeDep, settings: SettingsDep):
     modelo = modelos.para_novo_documento(db, dados.tipo)
+    controlado = modelo.estrutura == EstruturaDocumento.CONTROLADO
     doc = Documento(
         tipo=modelo.codigo, status=StatusDocumento.RASCUNHO, autor_id=usuario.id, assunto="",
-        corpo=modelo.texto_modelo, vocativo=modelo.vocativo, fecho=modelo.fecho,
+        corpo=modelo.texto_modelo, vocativo="" if controlado else modelo.vocativo,
+        fecho="" if controlado else modelo.fecho,
+        controle=modelos.controle_inicial(modelo, hoje) if controlado else None,
         dest_tratamento="A/C sr. (sra.)" if modelo.estrutura == EstruturaDocumento.EXTERNO else None,
         registrar_no_planner=modelo.codigo == TIPO_OFICIO and usuario.tem_acesso(Modulo.OFICIOS),
         forma_assinatura=modelo.forma_assinatura,
-        elaborador_nome=usuario.nome, elaborador_cargo=usuario.cargo, elaborador_ident=usuario.matricula,
+        elaborador_nome=usuario.nome, elaborador_cargo=usuario.cargo_rotulo, elaborador_ident=usuario.matricula,
         pasta=_pasta_valida(db, dados.pasta_id) if dados.pasta_id else None, prazo=dados.prazo,
     )
     db.add(doc)
@@ -431,6 +443,15 @@ def atualizar(documento_id: int, dados: DocumentoAtualizar, db: DbDep, usuario: 
     doc = regras.buscar(db, documento_id, usuario)
     regras.exigir_rascunho_do_autor(doc, usuario)
     valores = dados.model_dump(exclude_unset=True)
+    valores.pop("controle", None)
+    if dados.controle is not None:
+        if regras.estrutura_de(doc) != EstruturaDocumento.CONTROLADO:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Só o documento controlado tem código, versão e revisão")
+        novo = dados.controle.model_dump(mode="json")
+        novo["codigo"] = acervo.normalizar_codigo(novo["codigo"]) or ""
+        novo["versao"] = acervo.normalizar_versao(novo["versao"]) or ""
+        novo["historico"] = (doc.controle or {}).get("historico", [])  # as versões anteriores não mudam por aqui
+        doc.controle = novo
     if valores.get("forma_assinatura") is None:
         valores.pop("forma_assinatura", None)
     if "validador_id" in valores:
@@ -442,7 +463,7 @@ def atualizar(documento_id: int, dados: DocumentoAtualizar, db: DbDep, usuario: 
             doc.validador_id = pessoa.id
             # nome, cargo e ID vêm do cadastro, a não ser que tenham sido informados juntos
             valores.setdefault("validador_nome", pessoa.nome)
-            valores.setdefault("validador_cargo", pessoa.cargo)
+            valores.setdefault("validador_cargo", pessoa.cargo_rotulo)
             valores.setdefault("validador_ident", pessoa.matricula)
     if valores.get("registrar_no_planner") is None:
         valores.pop("registrar_no_planner", None)
@@ -475,6 +496,23 @@ def excluir(documento_id: int, db: DbDep, usuario: UsuarioDep):
     db.commit()
 
 
+def _versao_nova(origem: Documento, hoje: date) -> dict:
+    """Controlado: o emitido vira a versão seguinte (a dele entra no histórico, com a data em que saiu); o rascunho ou
+    o cancelado é copiado como está."""
+    controle = dict(origem.controle or {})
+    if origem.status != StatusDocumento.EMITIDO:
+        return controle
+    historico = [*controle.get("historico", []), {
+        "data": origem.data_documento.isoformat() if origem.data_documento else None,
+        "revisor": origem.validador_nome or origem.elaborador_nome, "versao": controle.get("versao", ""),
+        "item": controle.get("item_alterado", ""), "descricao": controle.get("alteracao", ""),
+    }]
+    meses = (origem.formato or {}).get("validade_meses") or origem.modelo.validade_meses or 24
+    return {**controle, "versao": acervo.proxima_versao(controle.get("versao")) or "",
+            "validade": modelos.somar_meses(hoje, int(meses)).isoformat(), "item_alterado": "", "alteracao": "",
+            "historico": historico}
+
+
 @router.post("/{documento_id}/duplicar", response_model=DocumentoOut, status_code=status.HTTP_201_CREATED,
              summary="Novo rascunho com o mesmo texto (para corrigir um emitido ou reaproveitar)")
 def duplicar(documento_id: int, db: DbDep, usuario: UsuarioDep, hoje: HojeDep, settings: SettingsDep):
@@ -490,12 +528,14 @@ def duplicar(documento_id: int, db: DbDep, usuario: UsuarioDep, hoje: HojeDep, s
         forma_assinatura=origem.forma_assinatura,
         pasta=origem.pasta if origem.pasta is not None and origem.pasta.ativo else None,
         elaborador_nome=usuario.nome,
-        elaborador_cargo=origem.elaborador_cargo if meu else usuario.cargo,
+        elaborador_cargo=origem.elaborador_cargo if meu else usuario.cargo_rotulo,
         elaborador_ident=origem.elaborador_ident if meu else usuario.matricula,
     )
     if origem.validador_nome and origem.validador_id != usuario.id:
         copia.validador_id, copia.validador_nome = origem.validador_id, origem.validador_nome
         copia.validador_cargo, copia.validador_ident = origem.validador_cargo, origem.validador_ident
+    if origem.controle is not None:
+        copia.controle = _versao_nova(origem, hoje)
     db.add(copia)
     db.commit()
     return _saida(regras.buscar(db, copia.id, usuario), usuario, hoje, settings)
@@ -517,6 +557,17 @@ def emitir(documento_id: int, request: Request, db: DbDep, usuario: UsuarioDep, 
     if integrar and not usuario.tem_acesso(Modulo.OFICIOS):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Você não usa o Planner de Ofícios: desmarque o registro no Planner ou peça o acesso")
+    controlado = regras.estrutura_de(doc) == EstruturaDocumento.CONTROLADO
+    if controlado:
+        codigo = acervo.normalizar_codigo(doc.controle["codigo"])
+        versao = acervo.normalizar_versao(doc.controle["versao"])
+        mesma = [i for i in acervo.vigentes_com_codigo(db, codigo) if i.versao == versao]
+        if mesma:
+            proxima = acervo.proxima_versao(versao)
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                f"O acervo já tem a versão {versao} de {codigo} vigente: emita como versão nova"
+                                + (f" ({proxima})" if proxima else ""))
+        doc.controle = {**doc.controle, "codigo": codigo, "versao": versao}
     doc.formato = modelos.formato(doc.modelo)  # daqui em diante o documento não muda se o modelo mudar
     doc.ano, doc.data_documento = hoje.year, hoje
     doc.numero = regras.proximo_numero(db, doc.tipo, usuario.id, hoje.year)
@@ -538,6 +589,8 @@ def emitir(documento_id: int, request: Request, db: DbDep, usuario: UsuarioDep, 
     doc.hash_conteudo = regras.calcular_hash(doc)
     registrar(db, usuario, Acao.DOCUMENTO_EMITIDO, f"Emitiu o {doc.titulo} ({doc.assunto[:120]})", oficio,
               ref=_ref(doc), detalhes={"codigo": doc.codigo, "hash": doc.hash_conteudo})
+    if controlado:  # entra no acervo como a versão vigente do código (a anterior fica obsoleta)
+        acervo.publicar_documento(db, doc, usuario, regras.instante(agora))
     guardado = None
     if doc.forma_assinatura == FormaAssinatura.GOVBR:  # a assinatura vale para este arquivo: ele não é mais gerado
         url = regras.url_publica(settings, str(request.base_url), doc.codigo)
@@ -662,6 +715,7 @@ def cancelar(documento_id: int, dados: Cancelar, db: DbDep, usuario: UsuarioDep,
     doc.status = StatusDocumento.CANCELADO
     doc.cancelado_em, doc.cancelado_por_id = regras.instante(agora), usuario.id
     doc.motivo_cancelamento = dados.motivo
+    acervo.retirar_documento(db, doc, regras.instante(agora), dados.motivo)  # controlado: sai da lista mestra
     registrar(db, usuario, Acao.DOCUMENTO_CANCELADO, f"Cancelou o {doc.titulo}: {dados.motivo}", doc.oficio,
               ref=_ref(doc))
     db.commit()

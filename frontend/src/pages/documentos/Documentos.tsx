@@ -154,7 +154,7 @@ export function Documentos() {
         <select className="input" aria-label="Pasta" value={pasta ?? ""} onChange={(e) => mudar({ pasta: e.target.value || undefined })}>
           <option value="">Todas as pastas</option>
           <option value="0">Sem pasta</option>
-          {pastas.data?.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.ativo ? "" : " (desativada)"}</option>)}
+          {pastas.data?.map((p) => <option key={p.id} value={p.id}>{p.caminho || p.nome}{p.ativo ? "" : " (desativada)"}</option>)}
         </select>
         {visao === "lista" && (
           <select className="input" aria-label="Etapa" value={etapa ?? ""} onChange={(e) => mudar({ etapa: e.target.value || undefined })}>

@@ -67,6 +67,12 @@
 .portal-quem strong {
   font-size: 14px;
 }
+.portal-quem .cargo-linha {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .portal-quem small {
   justify-content: flex-end;
   color: var(--texto-fraco);

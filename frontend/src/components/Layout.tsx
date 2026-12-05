@@ -154,6 +154,7 @@ export function Layout() {
             <span className="avatar" aria-hidden>{iniciais(usuario?.nome)}</span>
             <div>
               <strong>{usuario?.nome}</strong>
+              {usuario?.cargo_rotulo && <small className="cargo-linha">{usuario.cargo_rotulo}</small>}
               <small className="perfil-linha">
                 {ehMaster && <ShieldCheck size={13} />}
                 {papelNo("OFICIOS") ? ROTULO_PERFIL[papelNo("OFICIOS")!] : ""}

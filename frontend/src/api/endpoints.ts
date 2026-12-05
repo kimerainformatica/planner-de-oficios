@@ -1,5 +1,6 @@
 import type {
   AcessoModulo,
+  CargoUsuario,
   Analise,
   AnexoOficio,
   Anexo,
@@ -44,6 +45,10 @@ import type {
 import type {
   Assinante, CamposDocumento, Documento, EtapaDocumento, ModeloDocumento, ModeloEntrada, PaginaDocumentos,
   PastaDocumento, QuadroDocumentos, StatusDocumento, Timbrado, TipoDocumento, VerificacaoDocumento,
+} from "../types";
+import type {
+  ArquivoAcervoDetalhe, LinhaListaMestra, LinhaMapaAcervo, PaginaAcervo, ResultadoConstrucao, ResumoAcervo,
+  SituacaoArquivo,
 } from "../types";
 import { api, requisicao } from "./client";
 
@@ -189,12 +194,16 @@ export const sugestoesSetor = (destinatario: Destinatario) =>
 export const listarUsuarios = (modulo?: Modulo) =>
   api<Usuario[]>(`/usuarios${modulo ? `?modulo=${modulo}` : ""}`);
 
+/** Cargos da unidade, na ordem do campo de seleção (quem cadastra usuários). */
+export const listarCargos = () => api<CargoUsuario[]>("/usuarios/cargos");
+
 export const criarUsuario = (dados: {
   nome: string;
   login: string;
   senha: string;
   master?: boolean;
-  cargo?: string;
+  /** Código do cargo; null: sem cargo */
+  cargo?: string | null;
   matricula?: string;
   cpf?: string;
   modulos: AcessoModulo[];
@@ -347,7 +356,8 @@ export const atualizarUsuario = (
     login: string;
     senha: string;
     master: boolean;
-    cargo: string;
+    /** Código do cargo; null apaga; ausente mantém */
+    cargo: string | null;
     matricula: string;
     cpf: string;
     modulos: AcessoModulo[];
@@ -490,10 +500,11 @@ export async function previaModelo(dados: ModeloEntrada): Promise<Blob> {
   return new Blob([await resposta.arrayBuffer()], { type: "application/pdf" });
 }
 export const listarPastas = () => api<PastaDocumento[]>("/documentos/pastas");
-export const criarPasta = (dados: { nome: string; descricao?: string | null }) =>
+export const criarPasta = (dados: { nome: string; descricao?: string | null; pai_id?: number | null }) =>
   api<PastaDocumento>("/documentos/pastas", { method: "POST", body: json(dados) });
-export const atualizarPasta = (id: number, dados: { nome?: string; descricao?: string | null; ativo?: boolean }) =>
-  api<PastaDocumento>(`/documentos/pastas/${id}`, { method: "PATCH", body: json(dados) });
+export const atualizarPasta = (id: number, dados: {
+  nome?: string; descricao?: string | null; ativo?: boolean; pai_id?: number | null;
+}) => api<PastaDocumento>(`/documentos/pastas/${id}`, { method: "PATCH", body: json(dados) });
 export const excluirPasta = (id: number) => api<void>(`/documentos/pastas/${id}`, { method: "DELETE" });
 export const salvarDocumento = (id: number, dados: Partial<CamposDocumento>) =>
   api<Documento>(`/documentos/${id}`, { method: "PATCH", body: json(dados) });
@@ -538,3 +549,77 @@ export const removerTimbrado = (parte: "cabecalho" | "fundo") =>
   api<Timbrado>(`/documentos/timbrado/${parte}`, { method: "DELETE" });
 export const verificarDocumento = (codigo: string) =>
   api<VerificacaoDocumento>(`/publico/verificar/${encodeURIComponent(codigo)}`);
+
+// ---------- Acervo (arquivos da instituição e controle de documentos) ----------
+
+/** pasta_id 0: sem pasta. revisao: vencidas, chegando (até N dias), alerta (as duas) ou sem_validade. */
+export type FiltrosAcervo = {
+  pasta_id?: number;
+  subpastas?: boolean;
+  busca?: string;
+  tipo?: string;
+  setor?: string;
+  situacao?: SituacaoArquivo | "TODOS";
+  revisao?: "vencidas" | "chegando" | "alerta" | "sem_validade";
+  conferir?: boolean;
+  /** Já construídos no app, a construir ou que ficam como arquivo */
+  construcao?: "construidos" | "a_construir" | "ficam";
+};
+export type CamposArquivo = {
+  titulo?: string; codigo?: string | null; tipo?: string | null; setor?: string | null; versao?: string | null;
+  emissao?: string | null; validade?: string | null; pasta_id?: number | null; observacao?: string | null;
+  conferido?: boolean;
+};
+
+export const listarAcervo = (params: FiltrosAcervo & {
+  ordem?: "titulo" | "codigo" | "recentes" | "revisao"; pagina?: number; por_pagina?: number;
+} = {}) => api<PaginaAcervo>("/documentos/acervo", { params });
+export const resumoAcervo = () => api<ResumoAcervo>("/documentos/acervo/resumo");
+export const listaMestra = () => api<LinhaListaMestra[]>("/documentos/acervo/lista-mestra");
+export async function listaMestraExcel(): Promise<Blob> {
+  const resposta = await requisicao("/documentos/acervo/lista-mestra.xlsx");
+  return new Blob([await resposta.arrayBuffer()],
+    { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+export const obterArquivoAcervo = (id: number) => api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}`);
+
+function formulario(arquivo: File, campos: Record<string, string | number | null | undefined>) {
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo);
+  for (const [k, v] of Object.entries(campos)) if (v !== null && v !== undefined && v !== "") corpo.append(k, String(v));
+  return corpo;
+}
+/** Título, código, versão e datas que ficarem vazios saem do nome e do cabeçalho do arquivo. */
+export const enviarAoAcervo = (arquivo: File, campos: Omit<CamposArquivo, "conferido"> = {}) =>
+  api<ArquivoAcervoDetalhe>("/documentos/acervo", { method: "POST", body: formulario(arquivo, campos) });
+export const alterarArquivoAcervo = (id: number, dados: CamposArquivo) =>
+  api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}`, { method: "PATCH", body: json(dados) });
+export const novaVersaoAcervo = (id: number, arquivo: File, campos: {
+  versao?: string; emissao?: string; validade?: string; observacao?: string;
+} = {}) => api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}/versao`, { method: "POST", body: formulario(arquivo, campos) });
+export const tornarObsoleto = (id: number, motivo?: string) =>
+  api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}/obsoleto`, { method: "POST", body: json({ motivo: motivo || null }) });
+export const tornarVigente = (id: number) =>
+  api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}/vigente`, { method: "POST" });
+export const excluirArquivoAcervo = (id: number) => api<void>(`/documentos/acervo/${id}`, { method: "DELETE" });
+/** Constrói o documento no app a partir do arquivo (rascunho da versão seguinte, na mesma pasta). */
+export const construirNoApp = (id: number) =>
+  api<ResultadoConstrucao>(`/documentos/acervo/${id}/construir`, { method: "POST" });
+export const mapaAcervo = () => api<LinhaMapaAcervo[]>("/documentos/acervo/mapa");
+export async function mapaAcervoExcel(): Promise<Blob> {
+  const resposta = await requisicao("/documentos/acervo/mapa.xlsx");
+  return new Blob([await resposta.arrayBuffer()],
+    { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+/** Imagem para o texto do documento: a resposta traz a linha "[imagem N]" para pôr no texto. */
+export function enviarImagemDocumento(arquivo: File) {
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo);
+  return api<{ id: number; linha: string; largura_px: number; altura_px: number }>("/documentos/imagens",
+    { method: "POST", body: corpo });
+}
+/** O arquivo ("bruto": o Edge intercepta application/pdf vindo do fetch). */
+export async function baixarArquivoAcervo(id: number, tipo = "application/octet-stream"): Promise<Blob> {
+  const resposta = await requisicao(`/documentos/acervo/${id}/arquivo`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: tipo });
+}

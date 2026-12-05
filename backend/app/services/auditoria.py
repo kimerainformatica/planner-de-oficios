@@ -48,6 +48,14 @@ class Acao(str, Enum):
     PASTA_DOCUMENTO_CRIADA = "PASTA_DOCUMENTO_CRIADA"
     PASTA_DOCUMENTO_ALTERADA = "PASTA_DOCUMENTO_ALTERADA"
     PASTA_DOCUMENTO_EXCLUIDA = "PASTA_DOCUMENTO_EXCLUIDA"
+    ACERVO_ENVIADO = "ACERVO_ENVIADO"  # arquivo novo no acervo
+    ACERVO_ALTERADO = "ACERVO_ALTERADO"  # ficha (título, código, versão, datas, pasta…)
+    ACERVO_NOVA_VERSAO = "ACERVO_NOVA_VERSAO"
+    ACERVO_SITUACAO = "ACERVO_SITUACAO"  # tornado obsoleto ou vigente de novo
+    ACERVO_EXCLUIDO = "ACERVO_EXCLUIDO"
+    ACERVO_IMPORTADO = "ACERVO_IMPORTADO"  # importação de uma pasta inteira (scripts/importar_acervo.py)
+    ACERVO_CONSTRUIDO = "ACERVO_CONSTRUIDO"  # o arquivo virou um documento do app (rascunho)
+    IMAGEM_DOCUMENTO_ENVIADA = "IMAGEM_DOCUMENTO_ENVIADA"  # figura para o texto de um documento
 
 
 NOME_CAMPO = {
@@ -69,6 +77,8 @@ NOME_CAMPO = {
     "ativo": "situação",
     "senha": "senha",
     "cpf": "CPF",
+    "cargo": "cargo",
+    "matricula": "matrícula",
     "nome_curto": "nome curto",
     "exige_entrega": "exige entrega",
     "ordem": "ordem",

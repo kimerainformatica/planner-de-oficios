@@ -107,4 +107,12 @@ export const ROTULO_ACAO: Record<string, string> = {
   PASTA_DOCUMENTO_CRIADA: "Pasta de documentos criada",
   PASTA_DOCUMENTO_ALTERADA: "Pasta de documentos alterada",
   PASTA_DOCUMENTO_EXCLUIDA: "Pasta de documentos apagada",
+  ACERVO_ENVIADO: "Arquivo enviado ao acervo",
+  ACERVO_ALTERADO: "Ficha do acervo alterada",
+  ACERVO_NOVA_VERSAO: "Versão nova no acervo",
+  ACERVO_SITUACAO: "Situação no acervo alterada",
+  ACERVO_EXCLUIDO: "Arquivo apagado do acervo",
+  ACERVO_IMPORTADO: "Pasta importada para o acervo",
+  ACERVO_CONSTRUIDO: "Documento construído a partir do acervo",
+  IMAGEM_DOCUMENTO_ENVIADA: "Imagem enviada para um documento",
 };

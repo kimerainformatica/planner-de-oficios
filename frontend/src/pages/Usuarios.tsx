@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { atualizarUsuario, criarUsuario, listarEmpresas, listarUsuarios } from "../api/endpoints";
+import { atualizarUsuario, criarUsuario, listarCargos, listarEmpresas, listarUsuarios } from "../api/endpoints";
 import { ROTULO_PAPEL_MANUTENCAO } from "../utils/manutencao";
 import { ROTULO_PAPEL_DOCUMENTOS } from "./documentos/comum";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { Botao, Campo, Carregando, ErroBox, Modal } from "../components/ui";
-import type { AcessoModulo, Modulo, Perfil, Usuario } from "../types";
+import type { AcessoModulo, CargoUsuario, Modulo, Perfil, Usuario } from "../types";
 import { ROTULO_PERFIL } from "../utils/formato";
 import { modulosQueAdministra, MODULOS, podeEditar, podeEditarAcesso, podeGerirConta } from "../utils/modulos";
 
@@ -55,6 +55,7 @@ export function Usuarios() {
             <thead>
               <tr>
                 <th>Nome</th>
+                <th>Cargo</th>
                 <th>Login</th>
                 <th>Acesso aos módulos</th>
                 <th>Situação</th>
@@ -68,6 +69,7 @@ export function Usuarios() {
                     {u.nome}
                     {u.id === eu?.id && <small className="texto-suave"> (você)</small>}
                   </td>
+                  <td>{u.cargo_rotulo ?? <span className="texto-suave">—</span>}</td>
                   <td>{u.login}</td>
                   <td>
                     <div className="acessos">
@@ -110,6 +112,13 @@ export function Usuarios() {
   );
 }
 
+/** Os cargos por grupo, na ordem da lista (cada grupo vira um bloco com título no campo de seleção). */
+function porGrupo(lista: CargoUsuario[]): [string, CargoUsuario[]][] {
+  const grupos = new Map<string, CargoUsuario[]>();
+  for (const c of lista) grupos.set(c.grupo, [...(grupos.get(c.grupo) ?? []), c]);
+  return [...grupos];
+}
+
 function escolhaAtual(u: Usuario | null, modulo: Modulo): Escolha {
   return (u?.modulos.find((a) => a.modulo === modulo)?.perfil as Escolha | undefined) ?? "NENHUM";
 }
@@ -126,7 +135,8 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
 
   const [nome, setNome] = useState(usuario?.nome ?? "");
   const [login, setLogin] = useState(usuario?.login ?? "");
-  const [cargo, setCargo] = useState(usuario?.cargo ?? "");
+  const [cargo, setCargo] = useState(usuario?.cargo ?? ""); // código do cargo; "" = sem cargo definido
+  const cargos = useQuery({ queryKey: ["cargos"], queryFn: listarCargos, staleTime: 10 * 60_000 });
   const [matricula, setMatricula] = useState(usuario?.matricula ?? "");
   const [cpf, setCpf] = useState(""); // em branco mantém o atual (que só aparece mascarado)
   const [removerCpf, setRemoverCpf] = useState(false);
@@ -173,13 +183,13 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
       );
       if (!usuario) {
         return criarUsuario({ nome: nome.trim(), login: login.trim(), senha, master, modulos,
-          cargo: cargo.trim(), matricula: matricula.trim(), ...(cpf.trim() ? { cpf: cpf.trim() } : {}) });
+          cargo: cargo || null, matricula: matricula.trim(), ...(cpf.trim() ? { cpf: cpf.trim() } : {}) });
       }
       return atualizarUsuario(usuario.id, {
         ...(contaLiberada
           ? {
               nome: nome.trim(),
-              ...(cargo.trim() !== (usuario.cargo ?? "") ? { cargo: cargo.trim() } : {}),
+              ...(cargo !== (usuario.cargo ?? "") ? { cargo: cargo || null } : {}),
               ...(matricula.trim() !== (usuario.matricula ?? "") ? { matricula: matricula.trim() } : {}),
               ...(removerCpf ? { cpf: "" } : cpf.trim() ? { cpf: cpf.trim() } : {}),
               ...(login.trim() !== usuario.login ? { login: login.trim() } : {}),
@@ -223,22 +233,35 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
           {(id) => <input id={id} className="input" required maxLength={120} value={nome} autoFocus disabled={!contaLiberada}
             onChange={(e) => setNome(e.target.value)} />}
         </Campo>
+        <Campo rotulo="Cargo"
+          dica="Identifica a pessoa (lista de usuários e menu) e sai no bloco de assinatura dos documentos. Não dá acesso a nada.">
+          {(id) => (
+            <select id={id} className="input" value={cargo} disabled={!contaLiberada || cargos.isLoading}
+              onChange={(e) => setCargo(e.target.value)}>
+              <option value="">{cargos.isLoading ? "Carregando…" : "Sem cargo definido"}</option>
+              {cargo && cargos.data && !cargos.data.some((c) => c.valor === cargo) && (
+                <option value={cargo}>{usuario?.cargo_rotulo ?? cargo}</option>
+              )}
+              {porGrupo(cargos.data ?? []).map(([grupo, itens]) => (
+                <optgroup key={grupo} label={grupo}>
+                  {itens.map((c) => <option key={c.valor} value={c.valor}>{c.rotulo}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          )}
+        </Campo>
         <div className="grade-2">
-          <Campo rotulo="Cargo" dica="Sai no bloco de assinatura dos ofícios e memorandos.">
-            {(id) => <input id={id} className="input" maxLength={120} value={cargo} disabled={!contaLiberada}
-              onChange={(e) => setCargo(e.target.value)} />}
-          </Campo>
           <Campo rotulo="Matrícula / ID">
             {(id) => <input id={id} className="input" maxLength={30} value={matricula} disabled={!contaLiberada}
               onChange={(e) => setMatricula(e.target.value)} />}
           </Campo>
+          <Campo rotulo="CPF"
+            dica={`Só para conferir quem assinou os ofícios pelo GOV.BR.${usuario?.cpf_mascarado ? " Deixe em branco para manter o atual." : ""}`}>
+            {(id) => <input id={id} className="input" maxLength={14} inputMode="numeric" autoComplete="off" value={cpf}
+              placeholder={usuario?.cpf_mascarado ?? "000.000.000-00"} disabled={!contaLiberada || removerCpf}
+              onChange={(e) => setCpf(e.target.value)} />}
+          </Campo>
         </div>
-        <Campo rotulo="CPF"
-          dica={`Só para conferir quem assinou os ofícios pelo GOV.BR.${usuario?.cpf_mascarado ? " Deixe em branco para manter o atual." : ""}`}>
-          {(id) => <input id={id} className="input" maxLength={14} inputMode="numeric" autoComplete="off" value={cpf}
-            placeholder={usuario?.cpf_mascarado ?? "000.000.000-00"} disabled={!contaLiberada || removerCpf}
-            onChange={(e) => setCpf(e.target.value)} />}
-        </Campo>
         {usuario?.cpf_mascarado && contaLiberada && (
           <label className="checkbox">
             <input type="checkbox" checked={removerCpf} onChange={(e) => { setRemoverCpf(e.target.checked); setCpf(""); }} />

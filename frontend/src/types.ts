@@ -43,12 +43,24 @@ export interface Usuario {
   /** Global: MASTER (acesso total) ou CLIENTE. O papel em cada módulo está em `modulos`. */
   perfil: Perfil;
   ativo: boolean;
-  /** Bloco de assinatura dos documentos gerados (ofícios e memorandos) */
+  /** Código do cargo da unidade (não muda nunca); null: sem cargo definido */
   cargo: string | null;
+  /** Nome do cargo: lista de usuários, menu e bloco de assinatura dos documentos */
+  cargo_rotulo: string | null;
   matricula: string | null;
   /** O CPF (confere quem assinou pelo GOV.BR) nunca vem inteiro */
   cpf_mascarado: string | null;
   modulos: AcessoModulo[];
+}
+
+/** Cargo da unidade (GET /usuarios/cargos). Só identifica a pessoa: não dá acesso a nada. */
+export interface CargoUsuario {
+  /** Código gravado no usuário */
+  valor: string;
+  /** Nome mostrado */
+  rotulo: string;
+  /** Só organiza o campo de seleção (um bloco por grupo) */
+  grupo: string;
 }
 
 export interface ModuloDisponivel {
@@ -644,8 +656,9 @@ export type StatusDocumento = "RASCUNHO" | "EMITIDO" | "CANCELADO";
 /** Coluna do quadro (calculada a partir da situação, das assinaturas e da conclusão) */
 export type EtapaDocumento = "RASCUNHO" | "AGUARDANDO" | "ASSINADO" | "CONCLUIDO" | "CANCELADO";
 export type AlertaPrazo = "EM_DIA" | "ATENCAO" | "ATRASADO";
-/** EXTERNO: destinatário por extenso (ofício) · INTERNO: De e Para (memorando) · SIMPLES: só o título (declaração…) */
-export type EstruturaDocumento = "EXTERNO" | "INTERNO" | "SIMPLES";
+/** EXTERNO: destinatário por extenso (ofício) · INTERNO: De e Para (memorando) · SIMPLES: só o título (declaração…)
+ * · CONTROLADO: documento da Qualidade (POP, protocolo…) com capa, sumário, histórico e cabeçalho de controle */
+export type EstruturaDocumento = "EXTERNO" | "INTERNO" | "SIMPLES" | "CONTROLADO";
 export type PapelAssinatura = "ELABORADOR" | "VALIDADOR";
 /** APP: senha no app; GOVBR: no portal, com o PDF assinado enviado de volta. O modelo sugere, o documento escolhe. */
 export type FormaAssinatura = "APP" | "GOVBR";
@@ -665,6 +678,14 @@ export interface ModeloDocumento {
   vocativo: string;
   fecho: string;
   texto_modelo: string;
+  /** Controlado: o tipo por extenso na capa ("POP - PROCEDIMENTO OPERACIONAL PADRÃO") */
+  rotulo_tipo: string;
+  /** Controlado: quem aprova, um por linha ("Nome | Cargo") */
+  aprovadores: string;
+  /** Controlado: a próxima revisão sugerida é a emissão + N meses */
+  validade_meses: number;
+  /** Controlado: com capa, sumário e histórico (false: formulário, só com o cabeçalho de controle e o título) */
+  capa: boolean;
   sistema: boolean;
   ativo: boolean;
   /** Documentos feitos com o modelo (só para o administrador) */
@@ -677,8 +698,172 @@ export interface PastaDocumento {
   nome: string;
   descricao: string | null;
   ativo: boolean;
+  /** A pasta de que esta é subpasta (null: primeiro nível) */
+  pai_id: number | null;
+  /** "Qualidade / 10-POP / CME" */
+  caminho: string;
   /** Documentos da pasta que quem consulta vê */
   documentos: number;
+  /** Arquivos do acervo nesta pasta (sem as subpastas) */
+  arquivos: number;
+  subpastas: number;
+}
+
+/** Documento controlado: o que sai no cabeçalho de controle, na capa e no histórico de revisões */
+export interface LinhaHistorico {
+  data: string | null;
+  revisor: string;
+  versao: string;
+  item: string;
+  descricao: string;
+}
+export interface ControleDocumento {
+  codigo: string;
+  versao: string;
+  /** Próxima revisão (AAAA-MM-DD) */
+  validade: string | null;
+  distribuido_para: string;
+  item_alterado: string;
+  /** O que muda nesta versão (vai para o histórico) */
+  alteracao: string;
+  /** As versões anteriores (não se editam) */
+  historico: LinhaHistorico[];
+  /** Quem aprova este documento ("Nome | Cargo", um por linha); vazio: os do modelo */
+  aprovadores: string;
+  /** Página deitada (tabela larga: matriz, planilha) */
+  paisagem: boolean;
+}
+
+// ---------- Acervo (arquivos da instituição e controle de documentos) ----------
+
+export type SituacaoArquivo = "VIGENTE" | "OBSOLETO";
+
+export interface ArquivoAcervo {
+  id: number;
+  titulo: string;
+  codigo: string | null;
+  tipo: string | null;
+  setor: string | null;
+  versao: string | null;
+  emissao: string | null;
+  /** Próxima revisão */
+  validade: string | null;
+  situacao: SituacaoArquivo;
+  /** ATENCAO: revisão chegando · ATRASADO: vencida (só os vigentes) */
+  alerta_revisao: AlertaPrazo | null;
+  dias_revisao: number | null;
+  pasta_id: number | null;
+  pasta_caminho: string | null;
+  extensao: string;
+  mime_type: string | null;
+  tamanho_bytes: number | null;
+  /** Tem texto: a busca acha pelo conteúdo */
+  pesquisavel: boolean;
+  /** Importado: false enquanto ninguém conferiu os dados */
+  conferido: boolean;
+  /** Documento controlado emitido no app */
+  documento_id: number | null;
+  atualizado_em: string;
+  /** Com busca: o pedaço do texto em que a palavra aparece */
+  trecho: string | null;
+  /** O texto foi lido da imagem (digitalizado): a busca acha, mas pode haver letras trocadas */
+  ocr: boolean;
+  /** O que o arquivo vira no app */
+  construcao: AcaoConstrucao | null;
+  /** O documento (rascunho) construído a partir do arquivo */
+  construido_id: number | null;
+}
+
+/** DOCUMENTO: com capa, sumário e histórico · FORMULARIO: sem capa · ARQUIVO: fica como está */
+export type AcaoConstrucao = "DOCUMENTO" | "FORMULARIO" | "ARQUIVO";
+
+export interface LinhaMapaAcervo {
+  id: number;
+  titulo: string;
+  nome_original: string | null;
+  pasta_caminho: string | null;
+  extensao: string;
+  /** "sim", "OCR" ou "não" */
+  texto: string;
+  acao: AcaoConstrucao;
+  motivo: string;
+  modelo: string | null;
+  mesmo_que_id: number | null;
+  construido_id: number | null;
+}
+
+export interface ResultadoConstrucao {
+  documento_id: number;
+  secoes: number;
+  tabelas: number;
+  imagens: number;
+  ocr: boolean;
+  paginas_ocr: number;
+}
+
+export interface ArquivoAcervoDetalhe extends ArquivoAcervo {
+  /** Por que constrói (e com qual modelo) ou por que fica como arquivo */
+  construcao_motivo: string | null;
+  construcao_modelo: string | null;
+  /** O arquivo do mesmo documento que é construído no lugar deste */
+  mesmo_que_id: number | null;
+  construido_titulo: string | null;
+  nome_original: string | null;
+  origem: string | null;
+  observacao: string | null;
+  enviado_por_nome: string | null;
+  criado_em: string;
+  obsoleto_em: string | null;
+  substitui_id: number | null;
+  documento_titulo: string | null;
+  versoes: { id: number; versao: string | null; emissao: string | null; validade: string | null;
+    situacao: SituacaoArquivo; criado_em: string }[];
+  copias: { id: number; pasta_caminho: string | null }[];
+  pode_editar: boolean;
+  pode_excluir: boolean;
+}
+
+export interface PaginaAcervo {
+  itens: ArquivoAcervo[];
+  total: number;
+  pagina: number;
+  por_pagina: number;
+}
+
+export interface ResumoAcervo {
+  total: number;
+  vigentes: number;
+  obsoletos: number;
+  revisao_vencida: number;
+  revisao_chegando: number;
+  a_conferir: number;
+  sem_texto: number;
+  tipos: string[];
+  setores: string[];
+  dias_revisao: number;
+  lidos_por_ocr: number;
+  /** Vigentes já construídos no app, a construir e os que ficam como arquivo */
+  construidos: number;
+  a_construir: number;
+  ficam_arquivo: number;
+}
+
+export interface LinhaListaMestra {
+  id: number;
+  codigo: string;
+  titulo: string;
+  tipo: string | null;
+  setor: string | null;
+  versao: string | null;
+  emissao: string | null;
+  validade: string | null;
+  alerta_revisao: AlertaPrazo | null;
+  dias_revisao: number | null;
+  pasta_caminho: string | null;
+  documento_id: number | null;
+  arquivos: number;
+  /** Vigentes com o mesmo código e versões diferentes (Word e PDF da mesma versão não é conflito) */
+  conflito: boolean;
 }
 
 /** Pasta e prazo: valem em qualquer etapa e não fazem parte do conteúdo */
@@ -762,6 +947,8 @@ export interface CamposDocumento {
   validador_ident: string | null;
   /** App (senha) ou GOV.BR: o modelo sugere, cada documento escolhe até a emissão */
   forma_assinatura: FormaAssinatura;
+  /** Só o documento controlado (POP, protocolo…) */
+  controle: ControleDocumento | null;
 }
 
 export interface Documento extends CamposDocumento, OrganizacaoDocumento {
@@ -777,7 +964,17 @@ export interface Documento extends CamposDocumento, OrganizacaoDocumento {
     data_no_fim: boolean;
     rotulo_ident: string;
     marcacao: boolean;
+    rotulo_tipo: string;
+    validade_meses: number;
+    capa: boolean;
   };
+  /** Controlado emitido: o item dele no acervo */
+  acervo_id: number | null;
+  /** Construído a partir de um arquivo do acervo (para comparar com o original) */
+  acervo_origem_id: number | null;
+  acervo_origem_nome: string | null;
+  /** O texto veio de um digitalizado (OCR): conferir com mais cuidado */
+  acervo_origem_ocr: boolean;
   /** O modelo é o ofício: pode ser registrado no Planner de Ofícios */
   integra_planner: boolean;
   status: StatusDocumento;

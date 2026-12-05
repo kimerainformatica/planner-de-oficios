@@ -49,6 +49,8 @@ def _textos(historia) -> list[str]:
             saida += _textos(item._content)
         elif isinstance(item, Table):
             saida += _textos([celula for linha in item._cellvalues for celula in linha])
+        elif isinstance(item, (list, tuple)):  # célula de tabela com vários parágrafos
+            saida += _textos(item)
     return saida
 
 

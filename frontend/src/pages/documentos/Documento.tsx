@@ -1,19 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, BadgeCheck, Ban, CircleCheckBig, Copy, Download, ExternalLink, FileCheck2, Hourglass, RefreshCw, RotateCcw,
-  Signature, Trash2, Upload,
+  ArrowLeft, BadgeCheck, Ban, CircleCheckBig, Copy, Download, ExternalLink, FileCheck2, Hourglass, ImagePlus, RefreshCw,
+  RotateCcw, Signature, Trash2, Upload,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   assinarDocumento, cancelarDocumento, concluirDocumento, descartarDocumento, duplicarDocumento, emitirDocumento,
-  enviarAssinado, listarAssinantes, listarTipos, obterDocumento, pdfAssinado, pdfDocumento, reabrirDocumento,
-  salvarDocumento,
+  enviarAssinado, enviarImagemDocumento, listarAssinantes, listarTipos, obterDocumento, pdfAssinado, pdfDocumento,
+  reabrirDocumento, salvarDocumento,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { Botao, Campo, Carregando, ErroBox, Modal } from "../../components/ui";
-import type { CamposDocumento, Destinatario, Documento as Doc, FormaAssinatura, PapelAssinatura } from "../../types";
+import type {
+  CamposDocumento, ControleDocumento, Destinatario, Documento as Doc, FormaAssinatura, PapelAssinatura,
+} from "../../types";
 import { salvarArquivo } from "../../utils/arquivo";
 import { data, dataHora, ROTULO_DESTINATARIO } from "../../utils/formato";
 import { abrirEmNovaAba, CartaoOrganizacao, ROTULO_FORMA, SeloEtapa, URL_ASSINADOR, URL_VALIDADOR } from "./comum";
@@ -21,7 +23,7 @@ import { abrirEmNovaAba, CartaoOrganizacao, ROTULO_FORMA, SeloEtapa, URL_ASSINAD
 const CAMPOS: (keyof CamposDocumento)[] = [
   "assunto", "vocativo", "corpo", "fecho", "dest_tratamento", "dest_nome", "dest_cargo", "dest_endereco", "de", "para",
   "registrar_no_planner", "oficio_tipo", "destinatario_tipo", "destinatario_setor", "elaborador_cargo", "elaborador_ident", "validador_id",
-  "validador_nome", "validador_cargo", "validador_ident", "forma_assinatura",
+  "validador_nome", "validador_cargo", "validador_ident", "forma_assinatura", "controle",
 ];
 
 function camposDe(d: Doc): CamposDocumento {
@@ -68,12 +70,81 @@ export function Documento() {
 
 // ---------- rascunho ----------
 
+/** Documento controlado: código, versão, próxima revisão e o que muda nesta versão (vai para o histórico). */
+function CartaoControle({ controle, aoMudar, meses, capa }: {
+  controle: ControleDocumento; aoMudar: (c: ControleDocumento) => void; meses: number; capa: boolean;
+}) {
+  const muda = <K extends keyof ControleDocumento>(campo: K) => (valor: ControleDocumento[K]) =>
+    aoMudar({ ...controle, [campo]: valor });
+  return (
+    <section className="cartao">
+      <h2 className="titulo-secao">Controle do documento</h2>
+      <p className="texto-suave">
+        Sai no cabeçalho de todas as páginas e na lista mestra. Emitido, o documento entra no acervo como a versão
+        vigente deste código, e a versão anterior fica obsoleta.
+      </p>
+      <div className="grade-3">
+        <Campo rotulo="Código *" dica="Conforme a Norma Zero. Ex.: POP.CME.001">
+          {(i) => <input id={i} className="input" maxLength={60} value={controle.codigo}
+            onChange={(e) => muda("codigo")(e.target.value.toUpperCase())} />}
+        </Campo>
+        <Campo rotulo="Versão *">
+          {(i) => <input id={i} className="input" maxLength={10} value={controle.versao}
+            onChange={(e) => muda("versao")(e.target.value)} />}
+        </Campo>
+        <Campo rotulo="Próxima revisão *" dica={`Sugerida: a emissão + ${meses} meses.`}>
+          {(i) => <input id={i} className="input" type="date" value={controle.validade ?? ""}
+            onChange={(e) => muda("validade")(e.target.value || null)} />}
+        </Campo>
+      </div>
+      <div className="grade-2">
+        <Campo rotulo="Distribuído para" dica="Setor ou unidade (sai na capa).">
+          {(i) => <input id={i} className="input" maxLength={160} value={controle.distribuido_para}
+            onChange={(e) => muda("distribuido_para")(e.target.value)} />}
+        </Campo>
+        <Campo rotulo="Item alterado" dica="Na versão nova: o que foi mexido (ex.: item 5).">
+          {(i) => <input id={i} className="input" maxLength={160} value={controle.item_alterado}
+            onChange={(e) => muda("item_alterado")(e.target.value)} />}
+        </Campo>
+      </div>
+      <Campo rotulo="O que muda nesta versão *" dica="Vai para o histórico de revisões. Na primeira: “Elaboração do documento.”">
+        {(i) => <input id={i} className="input" maxLength={500} value={controle.alteracao}
+          onChange={(e) => muda("alteracao")(e.target.value)} />}
+      </Campo>
+      {capa && (
+        <Campo rotulo="Aprovação" dica="Quem aprova este documento, um por linha: “Nome | Cargo”. Vazio: os do modelo.">
+          {(i) => <textarea id={i} className="input" rows={3} maxLength={2000} value={controle.aprovadores ?? ""}
+            placeholder="Nome do diretor | Diretor Geral" onChange={(e) => muda("aprovadores")(e.target.value)} />}
+        </Campo>
+      )}
+      <label className="checkbox">
+        <input type="checkbox" checked={Boolean(controle.paisagem)} onChange={(e) => muda("paisagem")(e.target.checked)} />
+        Página deitada (para tabela larga: matriz, planilha, SIPOC)
+      </label>
+      {controle.historico.length > 0 && (
+        <>
+          <h3 className="subtitulo-secao">Versões anteriores</h3>
+          <ul className="lista-simples">
+            {controle.historico.map((h, n) => (
+              <li key={n}>
+                <strong>Versão {h.versao || "—"}</strong> · {h.data ? data(h.data) : "—"} · {h.revisor || "—"}
+                {h.descricao && <small className="celula-sub">{h.descricao}</small>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Editor({ doc }: { doc: Doc }) {
   const qc = useQueryClient();
   const avisar = useToast();
   const navegar = useNavigate();
   const estrutura = doc.modelo.estrutura;
   const externo = estrutura === "EXTERNO";
+  const controlado = estrutura === "CONTROLADO";
   const [f, setF] = useState<CamposDocumento>(() => camposDe(doc));
   const salvo = useRef(JSON.stringify(camposDe(doc)));
   const [versaoPrevia, setVersaoPrevia] = useState(0);
@@ -86,7 +157,8 @@ function Editor({ doc }: { doc: Doc }) {
     mutationFn: (dados: CamposDocumento) => {
       // só o que mudou desde o último salvamento
       const antes = JSON.parse(salvo.current) as CamposDocumento;
-      const mudou = Object.fromEntries(CAMPOS.filter((c) => antes[c] !== dados[c]).map((c) => [c, dados[c]]));
+      const mudou = Object.fromEntries(CAMPOS.filter((c) => JSON.stringify(antes[c]) !== JSON.stringify(dados[c]))
+        .map((c) => [c, dados[c]]));
       return salvarDocumento(doc.id, mudou);
     },
     onSuccess: (novo, enviado) => {
@@ -129,6 +201,26 @@ function Editor({ doc }: { doc: Doc }) {
   }
 
   const escolhaDeAcordo = f.validador_id ? String(f.validador_id) : f.validador_nome !== null ? "outra" : "";
+
+  // imagem no texto: enviada e posta como "[imagem N]" numa linha própria, onde está o cursor
+  const texto = useRef<HTMLTextAreaElement>(null);
+  const [enviandoImagem, setEnviandoImagem] = useState(false);
+  async function inserirImagem(arquivo: File) {
+    setEnviandoImagem(true);
+    try {
+      const { linha } = await enviarImagemDocumento(arquivo);
+      const pos = texto.current?.selectionStart ?? f.corpo.length;
+      const antes = f.corpo.slice(0, pos);
+      const depois = f.corpo.slice(pos);
+      const corpo = `${antes}${antes && !antes.endsWith("\n") ? "\n" : ""}${linha}${depois.startsWith("\n") || !depois ? "" : "\n"}${depois}`;
+      muda("corpo")(corpo);
+      avisar("Imagem inserida no texto.");
+    } catch (e) {
+      avisar((e as Error).message, "erro");
+    } finally {
+      setEnviandoImagem(false);
+    }
+  }
 
   return (
     <>
@@ -232,24 +324,59 @@ function Editor({ doc }: { doc: Doc }) {
             </section>
           )}
 
+          {doc.acervo_origem_id && (
+            <div className={doc.acervo_origem_ocr ? "alerta-erro" : "alerta-info"} role="status">
+              <span>
+                Construído a partir do arquivo <strong className="quebra">{doc.acervo_origem_nome}</strong> do acervo
+                (<Link className="link" to={`/documentos/acervo/${doc.acervo_origem_id}`}>abrir o original</Link>).
+                {doc.acervo_origem_ocr
+                  ? " O texto foi lido por OCR de um digitalizado: confira palavra por palavra (letras trocadas, tabelas e figuras)."
+                  : " Confira o texto, as tabelas e as figuras com o original."}
+                {" "}Emitido, este documento vira a versão nova, e o arquivo fica obsoleto.
+              </span>
+            </div>
+          )}
+          {controlado && f.controle && (
+            <CartaoControle controle={f.controle} aoMudar={(c) => setF((a) => ({ ...a, controle: c }))}
+              meses={doc.modelo.validade_meses} capa={doc.modelo.capa !== false} />
+          )}
+
           <section className="cartao">
             <h2 className="titulo-secao">Texto</h2>
-            <Campo rotulo="Assunto *" dica={!doc.modelo.mostrar_assunto
-              ? "Este modelo não imprime o assunto: ele serve para achar o documento nas listas."
-              : externo ? "Sai em negrito, depois de “Assunto:”." : undefined}>
+            <Campo rotulo={controlado ? "Título do documento *" : "Assunto *"} dica={controlado
+              ? "Sai na capa e no cabeçalho de controle de todas as páginas."
+              : !doc.modelo.mostrar_assunto
+                ? "Este modelo não imprime o assunto: ele serve para achar o documento nas listas."
+                : externo ? "Sai em negrito, depois de “Assunto:”." : undefined}>
               {(i) => <input id={i} className="input" maxLength={300} value={f.assunto} onChange={(e) => muda("assunto")(e.target.value)} />}
             </Campo>
-            <Campo rotulo="Vocativo">
-              {(i) => <input id={i} className="input" maxLength={160} value={f.vocativo} onChange={(e) => muda("vocativo")(e.target.value)} />}
-            </Campo>
+            {!controlado && (
+              <Campo rotulo="Vocativo">
+                {(i) => <input id={i} className="input" maxLength={160} value={f.vocativo} onChange={(e) => muda("vocativo")(e.target.value)} />}
+              </Campo>
+            )}
             <Campo rotulo="Corpo do texto *"
-              dica={`Cada linha vira um parágrafo, em Times New Roman 12, justificado, com recuo de ${doc.modelo.recuo_cm.toLocaleString("pt-BR")} cm. Uma linha que começa com “# ” vira título de seção, e com “- ”, item de lista. Linguagem direta, frases curtas, sem negrito, sublinhado ou exclamação.`}>
-              {(i) => <textarea id={i} className="input texto-documento" rows={12} maxLength={30000} value={f.corpo}
-                onChange={(e) => muda("corpo")(e.target.value)} />}
+              dica={controlado
+                ? `Uma linha que começa com “# ” abre uma seção (${doc.modelo.capa !== false ? "numerada: 1 OBJETIVO, 2 RESPONSÁVEIS…, e no sumário; Referências, Anexos e Siglas saem sem número" : "em negrito"}) e “## ”, uma subseção (2.1). “- ” é item de lista (“  - ”, com dois espaços, o subitem) e “1. ” ou “a) ”, passo numerado. As linhas seguidas que começam com “|” são uma tabela (“| A | B |”; a linha “|---|---|” separa o cabeçalho; a célula “<” junta com a da esquerda e “^” com a de cima). “[imagem 12]” mostra a imagem 12, e **palavra** sai em negrito. ${doc.modelo.capa !== false ? "A capa, o sumário e o histórico de revisões são montados sozinhos." : "O cabeçalho de controle e o título são montados sozinhos."}`
+                : `Cada linha vira um parágrafo, em Times New Roman 12, justificado, com recuo de ${doc.modelo.recuo_cm.toLocaleString("pt-BR")} cm. Uma linha que começa com “# ” vira título de seção, e com “- ”, item de lista. Linguagem direta, frases curtas, sem negrito, sublinhado ou exclamação.`}>
+              {(i) => <textarea id={i} ref={texto} className="input texto-documento" rows={controlado ? 18 : 12}
+                maxLength={controlado ? 400000 : 30000} value={f.corpo} onChange={(e) => muda("corpo")(e.target.value)} />}
             </Campo>
-            <Campo rotulo="Fecho">
-              {(i) => <input id={i} className="input" maxLength={120} value={f.fecho} onChange={(e) => muda("fecho")(e.target.value)} />}
-            </Campo>
+            {controlado && (
+              <div className="grupo">
+                <label className="btn btn-fantasma btn-pequeno">
+                  <ImagePlus size={15} /> {enviandoImagem ? "Enviando a imagem…" : "Inserir imagem"}
+                  <input type="file" accept="image/png,image/jpeg" hidden disabled={enviandoImagem}
+                    onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) inserirImagem(a); }} />
+                </label>
+                <span className="texto-suave">A imagem entra onde está o cursor, numa linha própria.</span>
+              </div>
+            )}
+            {!controlado && (
+              <Campo rotulo="Fecho">
+                {(i) => <input id={i} className="input" maxLength={120} value={f.fecho} onChange={(e) => muda("fecho")(e.target.value)} />}
+              </Campo>
+            )}
           </section>
 
           <section className="cartao">
@@ -285,8 +412,8 @@ function Editor({ doc }: { doc: Doc }) {
                   onChange={(e) => muda("elaborador_ident")(e.target.value)} />}
               </Campo>
             </div>
-            <h3 className="subtitulo-secao">De acordo</h3>
-            <Campo rotulo="Quem valida">
+            <h3 className="subtitulo-secao">{controlado ? "Revisão" : "De acordo"}</h3>
+            <Campo rotulo={controlado ? "Quem revisa (sai na capa e no histórico)" : "Quem valida"}>
               {(i) => (
                 <select id={i} className="input" value={escolhaDeAcordo} onChange={(e) => {
                   const v = e.target.value;
@@ -298,7 +425,7 @@ function Editor({ doc }: { doc: Doc }) {
                       validador_cargo: p?.cargo ?? null, validador_ident: p?.matricula ?? null }));
                   }
                 }}>
-                  <option value="">Sem “De acordo”</option>
+                  <option value="">{controlado ? "Sem revisão" : "Sem “De acordo”"}</option>
                   {assinantes.data?.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` · ${p.cargo}` : ""}</option>)}
                   <option value="outra">
                     {f.forma_assinatura === "GOVBR" ? "Outra pessoa (GOV.BR ou à mão)" : "Outra pessoa (só assinatura à mão)"}
@@ -496,6 +623,13 @@ function Visao({ doc }: { doc: Doc }) {
                 <><dt>Destinatário</dt><dd>{[doc.dest_nome, doc.dest_cargo].filter(Boolean).join(" · ")}</dd></>
               )}
               {doc.modelo.estrutura === "INTERNO" && <><dt>De → Para</dt><dd>{`${doc.de ?? "—"} → ${doc.para ?? "—"}`}</dd></>}
+              {doc.controle && (<>
+                <dt>Código da Qualidade</dt><dd><strong>{doc.controle.codigo || "—"}</strong> · versão {doc.controle.versao || "—"}</dd>
+                <dt>Próxima revisão</dt><dd>{doc.controle.validade ? data(doc.controle.validade) : "—"}</dd>
+                {doc.acervo_id && (<><dt>No acervo</dt><dd>
+                  <Link className="link-forte" to={`/documentos/acervo/${doc.acervo_id}`}>Abrir no acervo e na lista mestra</Link>
+                </dd></>)}
+              </>)}
               {doc.codigo && (<><dt>Código de verificação</dt><dd><strong className="codigo-verificacao">{doc.codigo}</strong>{" "}
                 <Link to={`/verificar/${doc.codigo}`} target="_blank" className="link">conferir</Link></dd></>)}
               {doc.emitido_em && (<><dt>Emitido em</dt><dd>{dataHora(doc.emitido_em)}</dd></>)}

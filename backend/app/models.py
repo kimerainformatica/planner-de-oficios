@@ -18,6 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -113,8 +114,9 @@ class Usuario(Base):
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     # Vai no token; trocar a senha incrementa e derruba as sessões abertas (migração 0010)
     sessao_versao: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    # Bloco de assinatura dos documentos gerados (ofícios e memorandos; migração 0018)
-    cargo: Mapped[str | None] = mapped_column(String(120))
+    # Código do cargo da unidade (app/services/cargos.py; migração 0022). O nome dele vai na lista de usuários, no
+    # menu e no bloco de assinatura dos documentos gerados. Não dá acesso a nada.
+    cargo: Mapped[str | None] = mapped_column(String(40))
     matricula: Mapped[str | None] = mapped_column(String(30))
     # Só para conferir quem assinou pelo GOV.BR (dado pessoal: a API só devolve mascarado; migração 0019)
     cpf: Mapped[str | None] = mapped_column(String(11))
@@ -129,6 +131,13 @@ class Usuario(Base):
     @property
     def eh_master(self) -> bool:
         return self.perfil == Perfil.MASTER
+
+    @property
+    def cargo_rotulo(self) -> str | None:
+        """O nome do cargo (o que aparece na tela e sai na assinatura dos documentos)."""
+        from app.services.cargos import rotulo
+
+        return rotulo(self.cargo)
 
     def perfil_no(self, modulo: Modulo) -> Perfil | None:
         """MASTER em todos os módulos; senão o papel gravado para o módulo; None se não tem acesso."""
@@ -618,6 +627,10 @@ class EstruturaDocumento(str, enum.Enum):
     EXTERNO = "EXTERNO"  # para fora da unidade: número, data e destinatário por extenso (como o ofício)
     INTERNO = "INTERNO"  # entre setores: título e número na mesma linha, De e Para (como o memorando)
     SIMPLES = "SIMPLES"  # sem destinatário: título centralizado (declaração, relatório, ata, termo…)
+    # Documento controlado da Qualidade (POP, protocolo, política, regimento, manual…): capa com elaboração, revisão
+    # e aprovação, sumário, seções numeradas, histórico de revisões e o cabeçalho de controle em todas as páginas
+    # (tipo, código, título, versão, emissão, próxima revisão e "Página X de Y"). Emitido, entra no acervo.
+    CONTROLADO = "CONTROLADO"
 
 
 # Modelos que vêm com o sistema. O ofício continua a numeração do Planner de Ofícios e pode ser registrado lá.
@@ -684,6 +697,14 @@ class ModeloDocumento(Base):
     vocativo: Mapped[str] = mapped_column(String(160), default="")
     fecho: Mapped[str] = mapped_column(String(120), default="Atenciosamente,")
     texto_modelo: Mapped[str] = mapped_column(Text, default="")  # o texto com que o rascunho começa
+    # Documento controlado (migração 0021): o tipo por extenso na capa ("POP - PROCEDIMENTO OPERACIONAL PADRÃO"),
+    # quem aprova (uma pessoa por linha: "Nome | Cargo") e de quantos em quantos meses o documento é revisto
+    rotulo_tipo: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    aprovadores: Mapped[str] = mapped_column(Text, default="")
+    validade_meses: Mapped[int] = mapped_column(SmallInteger, default=24, server_default="24")
+    # controlado: com capa, sumário e histórico (POP, protocolo, política…) ou formulário, só com o cabeçalho de
+    # controle e o título (checklist, ficha, matriz de risco…)
+    capa: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     sistema: Mapped[bool] = mapped_column(Boolean, default=False)  # ofício e memorando: não se apagam
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -691,13 +712,16 @@ class ModeloDocumento(Base):
 
 
 class PastaDocumento(Base):
-    """Pasta para organizar os documentos (um setor, um assunto, um projeto…). O documento fica em uma ou em
-    nenhuma; a pasta não muda quem pode ver o documento."""
+    """Pasta para organizar os documentos e os arquivos do acervo (um setor, um assunto, um projeto…). Pode ter
+    subpastas (migração 0021); o nome não se repete dentro da mesma pasta. A pasta não muda quem pode ver o quê."""
 
     __tablename__ = "pastas_documento"
+    __table_args__ = (UniqueConstraint("pai_id", "nome", name="uk_pasta_nome"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    nome: Mapped[str] = mapped_column(String(80), unique=True)
+    pai_id: Mapped[int | None] = mapped_column(
+        ForeignKey("pastas_documento.id", ondelete="RESTRICT", name="fk_pasta_pai"), index=True)
+    nome: Mapped[str] = mapped_column(String(80))
     descricao: Mapped[str | None] = mapped_column(String(200))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -736,7 +760,7 @@ class Documento(Base):
 
     assunto: Mapped[str] = mapped_column(String(300), default="")
     vocativo: Mapped[str] = mapped_column(String(160), default="")
-    corpo: Mapped[str] = mapped_column(Text, default="")
+    corpo: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"), default="")  # 0021: MEDIUMTEXT
     fecho: Mapped[str] = mapped_column(String(120), default="Atenciosamente,")
     # Ofício (e os modelos externos): destinatário por extenso
     dest_tratamento: Mapped[str | None] = mapped_column(String(60))
@@ -776,6 +800,14 @@ class Documento(Base):
     arquivo_assinado_hash: Mapped[str | None] = mapped_column(String(64))
     # Formato do modelo na emissão (estrutura, numeração, recuo…): o documento não muda se o modelo mudar depois
     formato: Mapped[dict | None] = mapped_column(JSON)
+    # Documento controlado (migração 0021): código, versão, próxima revisão, "distribuído para", o que mudou nesta
+    # versão e o histórico das anteriores (ver schemas_documentos.Controle). Faz parte do conteúdo (hash).
+    controle: Mapped[dict | None] = mapped_column(JSON)
+    # Construído no app a partir de um arquivo do acervo (o .docx, a planilha, o PDF ou o digitalizado lido por OCR):
+    # emitido, ele vira a versão nova daquele arquivo, que fica obsoleto
+    acervo_origem_id: Mapped[int | None] = mapped_column(
+        ForeignKey("acervo_arquivos.id", ondelete="SET NULL", name="fk_documento_acervo_origem", use_alter=True),
+        index=True)
     # Organização: fora do conteúdo (não entra no hash), muda a qualquer momento
     pasta_id: Mapped[int | None] = mapped_column(ForeignKey("pastas_documento.id", ondelete="SET NULL"), index=True)
     prazo: Mapped[date | None] = mapped_column(Date)  # data-limite; conta até o documento ser concluído
@@ -798,6 +830,13 @@ class Documento(Base):
     assinaturas: Mapped[list["AssinaturaDocumento"]] = relationship(
         back_populates="documento", cascade="all, delete-orphan", lazy="selectin", order_by="AssinaturaDocumento.id"
     )
+    # Controlado emitido: o item dele no acervo (lista mestra)
+    item_acervo: Mapped["ArquivoAcervo | None"] = relationship(
+        primaryjoin="ArquivoAcervo.documento_id == Documento.id", viewonly=True, uselist=False, lazy="select"
+    )
+    acervo_origem: Mapped["ArquivoAcervo | None"] = relationship(
+        primaryjoin="Documento.acervo_origem_id == ArquivoAcervo.id", foreign_keys=[acervo_origem_id], lazy="select"
+    )
 
     def _do_formato(self, campo: str):
         """O valor da emissão (`formato`) ou, no rascunho, o do modelo."""
@@ -816,7 +855,12 @@ class Documento(Base):
     @property
     def titulo(self) -> str:
         nome = self.nome_tipo
-        return f"{nome} nº {self.numero_formatado}" if self.numero is not None else f"{nome} (rascunho)"
+        if self.numero is None:
+            return f"{nome} (rascunho)"
+        codigo = (self.controle or {}).get("codigo")
+        if codigo:  # controlado: quem identifica é o código da Qualidade, com a versão
+            return f"{nome} {codigo} · versão {(self.controle or {}).get('versao') or '01'}"
+        return f"{nome} nº {self.numero_formatado}"
 
 
 class AssinaturaDocumento(Base):
@@ -845,3 +889,89 @@ class AssinaturaDocumento(Base):
     impressao: Mapped[str | None] = mapped_column(String(64))
 
     documento: Mapped[Documento] = relationship(back_populates="assinaturas")
+
+
+# ================= Acervo (arquivos da instituição e controle de documentos da Qualidade) =================
+
+
+class SituacaoArquivo(str, enum.Enum):
+    VIGENTE = "VIGENTE"  # a versão que vale (entra na lista mestra)
+    OBSOLETO = "OBSOLETO"  # substituído por uma versão nova ou retirado de uso: continua consultável
+
+
+class ArquivoAcervo(Base):
+    """Arquivo do acervo da instituição (PDF, Word, Excel, PowerPoint, imagem), enviado ou importado das pastas da
+    Qualidade, ou um documento controlado emitido no app (`documento_id`, sem arquivo próprio: o PDF é o do documento).
+
+    Controle de documentos (ONA): código, versão, emissão e próxima revisão (`validade`); a versão nova vira um item
+    novo que aponta para a anterior (`substitui_id`), e a anterior fica OBSOLETA. O arquivo é guardado pelo SHA-256
+    (cópias iguais em pastas diferentes ocupam o disco uma vez só). `texto` guarda o que dá para ler do arquivo, para a
+    busca; o PDF digitalizado (só imagem) não tem texto e é achado pelo nome, código e pasta.
+    """
+
+    __tablename__ = "acervo_arquivos"
+    __table_args__ = (
+        Index("idx_acervo_codigo", "codigo", "situacao"),
+        Index("idx_acervo_validade", "situacao", "validade"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    titulo: Mapped[str] = mapped_column(String(255))
+    codigo: Mapped[str | None] = mapped_column(String(60))  # da Qualidade (ex.: POP.CME.001), não o de verificação
+    tipo: Mapped[str | None] = mapped_column(String(60), index=True)  # POP, Protocolo, Matriz de risco…
+    setor: Mapped[str | None] = mapped_column(String(80), index=True)
+    versao: Mapped[str | None] = mapped_column(String(10))
+    emissao: Mapped[date | None] = mapped_column(Date)
+    validade: Mapped[date | None] = mapped_column(Date)  # próxima revisão
+    situacao: Mapped[SituacaoArquivo] = mapped_column(
+        Enum(SituacaoArquivo, name="situacao_arquivo"), default=SituacaoArquivo.VIGENTE)
+    substitui_id: Mapped[int | None] = mapped_column(
+        ForeignKey("acervo_arquivos.id", ondelete="SET NULL", name="fk_acervo_substitui"), index=True)
+    pasta_id: Mapped[int | None] = mapped_column(
+        ForeignKey("pastas_documento.id", ondelete="SET NULL", name="fk_acervo_pasta"), index=True)
+    documento_id: Mapped[int | None] = mapped_column(
+        ForeignKey("documentos.id", ondelete="CASCADE", name="fk_acervo_documento"), unique=True)
+    # o arquivo (relativo ao storage); vazio no documento emitido no app
+    caminho: Mapped[str | None] = mapped_column(String(255))
+    nome_original: Mapped[str | None] = mapped_column(String(255))
+    mime_type: Mapped[str | None] = mapped_column(String(120))
+    tamanho_bytes: Mapped[int | None] = mapped_column(Integer)
+    hash_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+    texto: Mapped[str | None] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"), deferred=True)
+    pesquisavel: Mapped[bool] = mapped_column(Boolean, default=False)  # tem texto lido do arquivo
+    ocr: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # texto lido da imagem: pode ter erros
+    # importado: os dados vieram do nome e do cabeçalho do arquivo e ainda não foram conferidos por alguém
+    conferido: Mapped[bool] = mapped_column(Boolean, default=True)
+    origem: Mapped[str | None] = mapped_column(String(500))  # caminho na pasta de onde foi importado
+    observacao: Mapped[str | None] = mapped_column(String(500))
+    enviado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    obsoleto_em: Mapped[datetime | None] = mapped_column(DateTime)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    pasta: Mapped[PastaDocumento | None] = relationship(lazy="joined")
+    enviado_por: Mapped[Usuario | None] = relationship(lazy="joined")
+    documento: Mapped[Documento | None] = relationship(foreign_keys=[documento_id], lazy="select")
+    substitui: Mapped["ArquivoAcervo | None"] = relationship(remote_side="ArquivoAcervo.id", lazy="select")
+    # o rascunho (ou o documento) construído no app a partir deste arquivo, se houver
+    construido: Mapped[Documento | None] = relationship(
+        primaryjoin="ArquivoAcervo.id == Documento.acervo_origem_id", foreign_keys="Documento.acervo_origem_id",
+        viewonly=True, uselist=False, lazy="select", order_by="Documento.id.desc()")
+
+
+class ImagemDocumento(Base):
+    """Imagem usada no texto de um documento (figura, anexo, tela do sistema): a linha "[imagem 12]" do texto mostra a
+    imagem 12 no PDF. O arquivo é guardado pelo SHA-256 e nunca muda (a imagem nova é outra), então o documento
+    emitido continua igual; o hash do documento inclui o SHA-256 das imagens que ele usa."""
+
+    __tablename__ = "documentos_imagens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    caminho: Mapped[str] = mapped_column(String(255))  # relativo ao storage
+    hash_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    mime_type: Mapped[str] = mapped_column(String(60))
+    largura_px: Mapped[int] = mapped_column(Integer)
+    altura_px: Mapped[int] = mapped_column(Integer)
+    tamanho_bytes: Mapped[int] = mapped_column(Integer)
+    enviado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

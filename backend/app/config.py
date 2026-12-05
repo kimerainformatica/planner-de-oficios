@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     documentos_uf: str = ""
     documentos_url_publica: str = ""
     documentos_dias_atencao: int = 3  # prazo dos documentos: "em atenção" a partir de N dias antes de vencer
+    # Acervo (arquivos da instituição e documentos controlados): tamanho máximo de cada arquivo, a partir de quantos
+    # dias antes da próxima revisão o documento aparece como "revisão chegando" e os tipos de arquivo aceitos
+    acervo_max_mb: int = 60
+    acervo_dias_revisao: int = 60
+    acervo_extensoes: set[str] = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".xls", ".xlsx", ".ods", ".csv",
+                                  ".ppt", ".pptx", ".odp", ".png", ".jpg", ".jpeg"}
+    # PDF digitalizado e imagem: o texto é lido por OCR (o do Windows, em português, na própria máquina). False
+    # desliga (sem Windows ou sem os pacotes winrt, ele já fica desligado sozinho)
+    acervo_ocr: bool = True
     # Cadeia de certificados aceita nos ofícios assinados pelo GOV.BR
     certificados_dir: Path = BASE_DIR / "certificados"
 

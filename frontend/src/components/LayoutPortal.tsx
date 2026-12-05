@@ -32,6 +32,7 @@ export function LayoutPortal() {
           <SeletorTema claro />
           <div className="portal-quem">
             <strong>{usuario?.nome}</strong>
+            {usuario?.cargo_rotulo && <small className="cargo-linha">{usuario.cargo_rotulo}</small>}
             <small className="perfil-linha">
               {ehMaster && <ShieldCheck size={13} aria-hidden />}
               {ehMaster ? ROTULO_PERFIL.MASTER : "Usuário"}

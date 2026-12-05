@@ -59,6 +59,10 @@ flowchart LR
 | `preventivas.py` | Datas dos planos de preventiva, situação de cada uma e avisos internos |
 | `documentos.py` | Documentos: numeração (continua a do Planner no ofício), hash do conteúdo, código de verificação, permissões, etapas e prazos, e o PDF no modelo da unidade (ReportLab, com timbrado, Arial/Times New Roman e QR code), montado pela estrutura do modelo (externo, interno ou simples) |
 | `modelos_documento.py` | Modelos de documento: o ofício e o memorando da instalação, o formato copiado para o documento na emissão e a validação ao criar |
+| `acervo.py` | Acervo: ficha lida do nome e do cabeçalho, texto para a busca (pypdf, docx, xlsx e OCR), versões, lista mestra e a entrada do documento controlado emitido |
+| `ocr.py` | OCR do Windows em português (pywinrt + pypdfium2), opcional: preto e branco (Otsu) e leitura linha a linha |
+| `construcao.py` | Lê Word, Excel, PDF e digitalizado e monta o texto do documento controlado (seções, tabelas, figuras, capa e histórico); classifica cada arquivo (documento, formulário ou arquivo) e cria o rascunho |
+| `cargos.py` | Cargos da unidade (código, nome e grupo), o catálogo de especialidades dos dentistas e a conversão do cargo antigo escrito à mão |
 | `assinatura_govbr.py` | Confere os PDFs assinados no GOV.BR (pyHanko): mesmo documento, assinatura íntegra e certificado da cadeia em `backend/certificados/`, sem internet |
 
 ## Módulos
@@ -219,6 +223,8 @@ Decisões importantes:
 | 0018 | Módulo `DOCUMENTOS` (acesso próprio) e `documentos.registrar_no_planner` (integração com o Planner) |
 | 0019 | Assinatura GOV.BR: `documentos.forma_assinatura` e arquivos guardados, dados do certificado em `documento_assinaturas` e `usuarios.cpf` |
 | 0020 | Planner de documentos: `modelos_documento` e `pastas_documento`; `documentos.tipo` passa a ser o código do modelo; `formato`, `pasta_id`, `prazo`, `concluido_em` e `concluido_por_id` |
+| 0021 | Acervo: `acervo_arquivos` (com `ocr`) e `documentos_imagens`; `modelos_documento.capa`; `documentos.acervo_origem_id` e o corpo em `MEDIUMTEXT` |
+| 0022 | Cargos: `usuarios.cargo` passa a ser o código do cargo (40 caracteres); o texto antigo é convertido |
 
 ## Segurança
 

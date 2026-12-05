@@ -78,6 +78,36 @@ class ModeloResumo(Esquema):
     data_no_fim: bool
     rotulo_ident: str
     marcacao: bool = True
+    rotulo_tipo: str = ""  # controlado: o tipo por extenso na capa
+    validade_meses: int = 24  # controlado: a próxima revisão sugerida é a emissão + N meses
+    capa: bool = True  # controlado: com capa e sumário (False: formulário)
+
+
+class LinhaHistorico(Esquema):
+    """Uma versão anterior no histórico de revisões do documento controlado."""
+
+    data: date | None = None
+    revisor: str = Field(default="", max_length=160)
+    versao: str = Field(default="", max_length=10)
+    item: str = Field(default="", max_length=160)  # item alterado
+    descricao: str = Field(default="", max_length=500)
+
+
+class Controle(Esquema):
+    """Documento controlado: o que sai no cabeçalho de controle, na capa e no histórico de revisões. O histórico são
+    as versões anteriores (vem do documento de que este é a versão nova; não se edita); esta versão entra por último,
+    com a data da emissão, quem dá o "De acordo" como revisor e `alteracao`."""
+
+    codigo: str = Field(default="", max_length=60)
+    versao: str = Field(default="01", max_length=10)
+    validade: date | None = None  # próxima revisão
+    distribuido_para: str = Field(default="", max_length=160)
+    item_alterado: str = Field(default="", max_length=160)
+    alteracao: str = Field(default="", max_length=500)  # o que mudou nesta versão
+    historico: list[LinhaHistorico] = Field(default=[], max_length=60)
+    # quem aprova este documento ("Nome | Cargo", um por linha); vazio: os do modelo
+    aprovadores: str = Field(default="", max_length=2000)
+    paisagem: bool = False  # página deitada (tabela larga: matriz, planilha)
 
 
 class DocumentoOut(Esquema):
@@ -132,6 +162,12 @@ class DocumentoOut(Esquema):
     dias_prazo: int | None = None
     concluido_em: datetime | None
     concluido_por_nome: str | None = None
+    controle: Controle | None = None  # documento controlado
+    acervo_id: int | None = None  # controlado emitido: o item dele no acervo
+    # construído a partir de um arquivo do acervo (para comparar com o original)
+    acervo_origem_id: int | None = None
+    acervo_origem_nome: str | None = None
+    acervo_origem_ocr: bool = False  # o texto veio de um digitalizado (OCR): conferir com mais cuidado
     # O que quem está vendo pode fazer
     pode_editar: bool = False
     pode_cancelar: bool = False
@@ -155,7 +191,7 @@ class DocumentoAtualizar(Esquema):
 
     assunto: str | None = Field(default=None, max_length=300)
     vocativo: str | None = Field(default=None, max_length=160)
-    corpo: str | None = Field(default=None, max_length=30000)
+    corpo: str | None = Field(default=None, max_length=400_000)  # o protocolo grande passa de 100 mil caracteres
     fecho: str | None = Field(default=None, max_length=120)
     dest_tratamento: str | None = Field(default=None, max_length=60)
     dest_nome: str | None = Field(default=None, max_length=160)
@@ -174,6 +210,7 @@ class DocumentoAtualizar(Esquema):
     validador_nome: str | None = Field(default=None, max_length=120)
     validador_cargo: str | None = Field(default=None, max_length=120)
     validador_ident: str | None = Field(default=None, max_length=30)
+    controle: Controle | None = Field(default=None, description="Documento controlado (o histórico não muda por aqui)")
 
 
 class Assinar(Esquema):
@@ -217,6 +254,10 @@ class ModeloEntrada(Esquema):
     vocativo: str = Field(default="", max_length=160)
     fecho: str = Field(default="Atenciosamente,", max_length=120)
     texto_modelo: str = Field(default="", max_length=30000)
+    rotulo_tipo: str = Field(default="", max_length=120, description="Controlado: o tipo por extenso na capa")
+    aprovadores: str = Field(default="", max_length=2000, description='Controlado: um por linha, "Nome | Cargo"')
+    validade_meses: int = Field(default=24, ge=1, le=120, description="Controlado: meses até a próxima revisão")
+    capa: bool = Field(default=True, description="Controlado: com capa e sumário (False: formulário)")
     ativo: bool = True
 
 
@@ -235,6 +276,10 @@ class ModeloAtualizar(Esquema):
     vocativo: str | None = Field(default=None, max_length=160)
     fecho: str | None = Field(default=None, max_length=120)
     texto_modelo: str | None = Field(default=None, max_length=30000)
+    rotulo_tipo: str | None = Field(default=None, max_length=120)
+    aprovadores: str | None = Field(default=None, max_length=2000)
+    validade_meses: int | None = Field(default=None, ge=1, le=120)
+    capa: bool | None = None
     ativo: bool | None = None
 
 
@@ -252,6 +297,10 @@ class ModeloOut(Esquema):
     vocativo: str
     fecho: str
     texto_modelo: str
+    rotulo_tipo: str = ""
+    aprovadores: str = ""
+    validade_meses: int = 24
+    capa: bool = True
     sistema: bool
     ativo: bool
     em_uso: int = 0  # documentos feitos com o modelo (só para o administrador)
@@ -261,14 +310,18 @@ class ModeloOut(Esquema):
 
 
 class PastaEntrada(Esquema):
-    nome: str = Field(min_length=2, max_length=80)
+    nome: str = Field(min_length=1, max_length=80)
     descricao: str | None = Field(default=None, max_length=200)
+    pai_id: int | None = Field(default=None, description="Dentro de qual pasta (vazio: no primeiro nível)")
 
 
 class PastaAtualizar(Esquema):
-    nome: str | None = Field(default=None, min_length=2, max_length=80)
+    """Campos omitidos não mudam; `pai_id` null leva a pasta para o primeiro nível."""
+
+    nome: str | None = Field(default=None, min_length=1, max_length=80)
     descricao: str | None = Field(default=None, max_length=200)
     ativo: bool | None = None
+    pai_id: int | None = None
 
 
 class PastaOut(Esquema):
@@ -276,7 +329,11 @@ class PastaOut(Esquema):
     nome: str
     descricao: str | None
     ativo: bool
+    pai_id: int | None = None
+    caminho: str = ""  # "Qualidade / 10-POP / CME"
     documentos: int = 0  # documentos da pasta que quem consulta vê
+    arquivos: int = 0  # arquivos do acervo nesta pasta (sem contar as subpastas)
+    subpastas: int = 0
 
 
 class TimbradoOut(Esquema):

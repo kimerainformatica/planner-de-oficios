@@ -411,6 +411,38 @@ padrão, e um botão mostra todos.
   emissão, é recalculado a cada consulta, e os arquivos guardados são conferidos: se algo foi mexido, a página avisa.
 - **Quem vê:** quem elaborou, quem dá o De acordo e os administradores do módulo.
 
+## Acervo e controle de documentos
+
+- **Acesso:** quem tem o módulo Documentos consulta, busca e baixa. Redator e administrador enviam arquivos e constroem
+  documentos no app; quem enviou ou o administrador muda a ficha e põe versões; só o administrador apaga (um arquivo
+  que veio de um documento emitido no app não se apaga).
+- **Versões:** a versão nova deixa a anterior *obsoleta* (guardada, fora da lista mestra). Só uma versão de cada
+  documento é vigente. Voltar a valer só é possível se não houver outra vigente.
+- **Lista mestra:** os vigentes com código. *Revisão chegando* a partir de `ACERVO_DIAS_REVISAO` dias antes da próxima
+  revisão (padrão 60); *revisão vencida* depois dela.
+- **Importação e ficha:** tipo = a pasta do 1º nível sem a numeração; setor = a do 2º; título e código vêm do nome do
+  arquivo; versão, emissão e próxima revisão, do cabeçalho. Tudo entra *a conferir* até alguém salvar a ficha. O mesmo
+  arquivo em pastas diferentes ocupa o disco uma vez só. Tamanho máximo: `ACERVO_MAX_MB` (padrão 60).
+- **OCR:** PDF sem texto e imagem são lidos pelo OCR do Windows, em português, na própria máquina (`ACERVO_OCR`).
+  O item fica marcado: o texto pode ter letras trocadas.
+- **Construção no app:** o rascunho é criado na pasta do arquivo, com código, versão seguinte, validade (hoje + a
+  revisão do modelo), distribuição, aprovação e histórico lidos do original, em nome de quem construiu. O mesmo
+  documento em Word e em PDF é construído uma vez (do Word). Registros, desenhos, apresentações, timbrado e os
+  modelos que já são do app ficam como arquivo. Emitido, o documento entra no acervo e deixa obsoletos a versão
+  anterior e o arquivo de que foi construído.
+
+## Cargos da unidade
+
+- **Lista:** 34 cargos em 6 grupos. Cada um tem o **código** (gravado no usuário; não muda nunca) e o **nome**
+  (mostrado; pode ser corrigido sem afetar quem já tem o cargo). Os grupos só organizam o campo de seleção.
+- **Dentistas:** um cargo por especialidade, gerado do catálogo de especialidades (`dentista_` + a especialidade;
+  "Dentista – " + o nome). Uma especialidade nova ganha o seu cargo sozinha.
+- **Opcional e sem acesso:** o cargo só identifica a pessoa (lista de usuários, menu e bloco de assinatura dos
+  documentos). O que ela vê e faz vem do perfil e dos módulos.
+- **Ao salvar:** um código da lista é gravado; vazio ou nulo apaga; sem o campo, mantém; outro valor é recusado
+  ("Cargo inválido"). Quem gere a conta (o master ou o administrador que administra todos os módulos da pessoa) muda o
+  cargo. O documento grava o **nome** do cargo no momento em que é redigido: mudar o cargo depois não muda os emitidos.
+
 ## Login e sessão
 
 - **Duração:** a sessão dura `JWT_EXPIRA_MINUTOS` (480 = 8 horas).

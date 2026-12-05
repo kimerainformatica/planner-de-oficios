@@ -1,15 +1,19 @@
 """Modelos de documento da instituição: os que vêm com o sistema, o formato copiado na emissão e as validações."""
 
+import calendar
 import re
 import unicodedata
+from datetime import date
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models import TIPO_MEMORANDO, TIPO_OFICIO, EstruturaDocumento, FormaAssinatura, ModeloDocumento
 
-# O que define a aparência do documento. Na emissão vai para `Documento.formato` (com `marcacao`).
-CAMPOS_FORMATO = ("nome", "estrutura", "digitos", "recuo_cm", "mostrar_assunto", "data_no_fim", "rotulo_ident")
+# O que define a aparência do documento. Na emissão vai para `Documento.formato` (com `marcacao`). Os quatro últimos
+# (2.5) são do documento controlado; os documentos emitidos antes não os têm e usam o padrão.
+CAMPOS_FORMATO = ("nome", "estrutura", "digitos", "recuo_cm", "mostrar_assunto", "data_no_fim", "rotulo_ident",
+                  "rotulo_tipo", "aprovadores", "validade_meses", "capa")
 
 # Os mesmos que a migração 0020 cadastra (a instalação nova e os testes usam estes).
 MODELOS_INICIAIS = [
@@ -47,7 +51,23 @@ def formato(modelo: ModeloDocumento) -> dict:
     valores = {campo: getattr(modelo, campo) for campo in CAMPOS_FORMATO}
     valores["estrutura"] = EstruturaDocumento(valores["estrutura"]).value
     valores["recuo_cm"] = float(valores["recuo_cm"])
+    valores["rotulo_tipo"], valores["aprovadores"] = valores["rotulo_tipo"] or "", valores["aprovadores"] or ""
+    valores["validade_meses"] = int(valores["validade_meses"] or 24)
+    valores["capa"] = valores["capa"] is not False
     return {**valores, "marcacao": True}
+
+
+def somar_meses(d: date, meses: int) -> date:
+    """17/03/2025 + 24 meses = 17/03/2027 (31 num mês de 30 dias vira o último dia do mês)."""
+    total = d.month - 1 + meses
+    ano, mes = d.year + total // 12, total % 12 + 1
+    return date(ano, mes, min(d.day, calendar.monthrange(ano, mes)[1]))
+
+
+def controle_inicial(modelo: ModeloDocumento, hoje: date) -> dict:
+    """O controle com que um documento controlado novo começa: versão 01 e a revisão daqui a N meses (do modelo)."""
+    return {"codigo": "", "versao": "01", "validade": somar_meses(hoje, modelo.validade_meses or 24).isoformat(),
+            "distribuido_para": "", "item_alterado": "", "alteracao": "Elaboração do documento.", "historico": []}
 
 
 def gerar_codigo(db: Session, nome: str) -> str:

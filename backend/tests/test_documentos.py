@@ -59,23 +59,24 @@ def _png() -> BytesIO:
 
 
 def test_cargo_e_matricula_no_cadastro(api, master):
-    r = api.post("/api/usuarios", json={"nome": "Lia", "login": "lia", "senha": "12345678", "cargo": "Coordenadora",
+    r = api.post("/api/usuarios", json={"nome": "Lia", "login": "lia", "senha": "12345678", "cargo": "coordenacao_qualidade",
                                         "matricula": "4321", "modulos": [{"modulo": "OFICIOS", "perfil": "CLIENTE"}]},
                  headers=master)
     assert r.status_code == 201, r.text
-    assert (r.json()["cargo"], r.json()["matricula"]) == ("Coordenadora", "4321")
+    assert (r.json()["cargo"], r.json()["cargo_rotulo"], r.json()["matricula"]) == (
+        "coordenacao_qualidade", "Coordenação da Qualidade", "4321")
     r = api.patch(f"/api/usuarios/{r.json()['id']}", json={"cargo": "", "matricula": "99"}, headers=master)
     assert (r.json()["cargo"], r.json()["matricula"]) == (None, "99")
 
 
 def test_rascunho_emissao_e_cadastro_no_planner(api, ana, master):
-    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'ana')}", json={"cargo": "Gerente", "matricula": "1234"},
+    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'ana')}", json={"cargo": "gerencia_operacional", "matricula": "1234"},
               headers=master)
     novo = api.post("/api/documentos", json={"tipo": "OFICIO"}, headers=ana).json()
     assert novo["status"] == "RASCUNHO" and novo["numero_formatado"] is None
     assert (novo["vocativo"], novo["fecho"], novo["dest_tratamento"]) == (
         "Prezado (a) Senhor (a),", "Atenciosamente,", "A/C sr. (sra.)")
-    assert (novo["elaborador_nome"], novo["elaborador_cargo"], novo["elaborador_ident"]) == ("Ana", "Gerente", "1234")
+    assert (novo["elaborador_nome"], novo["elaborador_cargo"], novo["elaborador_ident"]) == ("Ana", "Gerência Operacional", "1234")
     assert novo["pode_editar"] and "o assunto" in novo["pendencias"]
 
     r = api.post(f"/api/documentos/{novo['id']}/emitir", headers=ana)
@@ -125,12 +126,12 @@ def test_numeracao_continua_a_do_planner(api, ana, bruno):
 
 
 def test_de_acordo_assinatura_eletronica_e_visibilidade(api, ana, bruno, admin, paulo, master):
-    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'bruno')}", json={"cargo": "Diretor", "matricula": "77"},
+    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'bruno')}", json={"cargo": "direcao_tecnica", "matricula": "77"},
               headers=master)
     bruno_id = _usuario_id(api, master, "bruno")
     assert any(p["id"] == bruno_id for p in api.get("/api/documentos/assinantes", headers=ana).json())
     doc = _memorando_pronto(api, ana, validador_id=bruno_id)  # o memorando (interno) é assinado no app
-    assert (doc["validador_nome"], doc["validador_cargo"], doc["validador_ident"]) == ("Bruno", "Diretor", "77")
+    assert (doc["validador_nome"], doc["validador_cargo"], doc["validador_ident"]) == ("Bruno", "Direção Técnica", "77")
     me = _usuario_id(api, master, "ana")
     assert api.patch(f"/api/documentos/{doc['id']}", json={"validador_id": me}, headers=ana).status_code == 400
 
@@ -150,7 +151,7 @@ def test_de_acordo_assinatura_eletronica_e_visibilidade(api, ana, bruno, admin, 
     assert r.status_code == 400 and r.json()["detail"] == "Senha incorreta"
     r = api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-bruno"}, headers=bruno)
     assert r.status_code == 200, r.text
-    assert [(a["papel"], a["nome"], a["cargo"]) for a in r.json()["assinaturas"]] == [("VALIDADOR", "Bruno", "Diretor")]
+    assert [(a["papel"], a["nome"], a["cargo"]) for a in r.json()["assinaturas"]] == [("VALIDADOR", "Bruno", "Direção Técnica")]
     assert api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-bruno"},
                     headers=bruno).status_code == 409
     assert api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-admin"},
@@ -240,7 +241,7 @@ def test_oficio_sem_registro_no_planner(api, ana):
 
 def test_redator_sem_acesso_ao_planner(api, master):
     r = api.post("/api/usuarios", headers=master, json={
-        "nome": "Rita", "login": "rita", "senha": "senha-rita", "cargo": "Secretária",
+        "nome": "Rita", "login": "rita", "senha": "senha-rita", "cargo": "auxiliar_administrativo",
         "modulos": [{"modulo": "DOCUMENTOS", "perfil": "CLIENTE"}]})
     assert r.status_code == 201, r.text
     rita = {"Authorization": "Bearer " + api.post("/api/auth/login", data={"username": "rita", "password": "senha-rita"}

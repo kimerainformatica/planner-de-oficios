@@ -8,8 +8,12 @@ import { Carregando } from "./components/ui";
 import type { Modulo } from "./types";
 import { Arquivos } from "./pages/Arquivos";
 import { Atividades } from "./pages/Atividades";
+import { Acervo } from "./pages/documentos/Acervo";
+import { ArquivoAcervo } from "./pages/documentos/ArquivoAcervo";
 import { Documento } from "./pages/documentos/Documento";
 import { Documentos } from "./pages/documentos/Documentos";
+import { ListaMestra } from "./pages/documentos/ListaMestra";
+import { MapaAcervo } from "./pages/documentos/MapaAcervo";
 import { Modelos } from "./pages/documentos/Modelos";
 import { Pastas } from "./pages/documentos/Pastas";
 import { Timbrado } from "./pages/documentos/Timbrado";
@@ -98,6 +102,10 @@ export function App() {
         <Route element={<ComAcesso modulo="DOCUMENTOS" />}>
           <Route path="documentos" element={<LayoutDocumentos />}>
             <Route index element={<Documentos />} />
+            <Route path="acervo" element={<Acervo />} />
+            <Route path="acervo/mapa" element={<MapaAcervo />} />
+            <Route path="acervo/:id" element={<ArquivoAcervo />} />
+            <Route path="lista-mestra" element={<ListaMestra />} />
             <Route path=":id" element={<Documento />} />
             <Route element={<SoAdminDe modulo="DOCUMENTOS" volta="/documentos" />}>
               <Route path="modelos" element={<Modelos />} />

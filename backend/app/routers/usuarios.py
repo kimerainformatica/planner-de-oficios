@@ -13,8 +13,9 @@ from sqlalchemy import func, select
 
 from app.deps import DbDep, GestorDep
 from app.models import EmpresaManutencao, Modulo, Perfil, Usuario, UsuarioModulo
-from app.schemas import UsuarioAtualizar, UsuarioCriar, UsuarioOut
+from app.schemas import CargoOut, UsuarioAtualizar, UsuarioCriar, UsuarioOut
 from app.seguranca import gerar_hash_senha
+from app.services import cargos
 from app.services.auditoria import Acao, campos_legiveis, diferencas, registrar
 from app.services.modulos import eh_admin_em_algum, modulos_que_administra, nome_modulo
 
@@ -134,6 +135,13 @@ def listar(db: DbDep, quem: GestorDep, modulo: Modulo | None = None):
     return usuarios
 
 
+@router.get("/cargos", response_model=list[CargoOut], summary="Cargos da unidade (campo de seleção do cadastro)")
+def listar_cargos(quem: GestorDep):
+    """A lista atualizada, na ordem do campo de seleção (cada grupo é um bloco). Quem cadastra usuários (o MASTER e os
+    administradores de módulo) a usa no cadastro. O cargo não dá acesso a nada: só identifica a pessoa."""
+    return [CargoOut(valor=c.valor, rotulo=c.rotulo, grupo=c.grupo) for c in cargos.CARGOS]
+
+
 @router.post("", response_model=UsuarioOut, status_code=status.HTTP_201_CREATED)
 def criar(dados: UsuarioCriar, db: DbDep, quem: GestorDep):
     if dados.master and not quem.eh_master:
@@ -146,7 +154,7 @@ def criar(dados: UsuarioCriar, db: DbDep, quem: GestorDep):
     usuario = Usuario(
         nome=dados.nome, login=dados.login, senha_hash=gerar_hash_senha(dados.senha),
         perfil=Perfil.MASTER if dados.master else Perfil.CLIENTE,
-        cargo=dados.cargo or None, matricula=dados.matricula or None, cpf=dados.cpf or None,
+        cargo=dados.cargo, matricula=dados.matricula or None, cpf=dados.cpf or None,
     )
     if not dados.master:
         _aplicar_modulos(db, quem, usuario, dados.modulos)
@@ -166,8 +174,9 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
     if usuario is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
     proprio = usuario.id == quem.id
-    mexe_na_conta = any(v is not None for v in (dados.nome, dados.login, dados.senha, dados.ativo, dados.cargo,
-                                                 dados.matricula, dados.cpf)) or (
+    muda_cargo = "cargo" in dados.model_fields_set  # ausente mantém; vazio ou null apaga
+    mexe_na_conta = muda_cargo or any(v is not None for v in (dados.nome, dados.login, dados.senha, dados.ativo,
+                                                              dados.matricula, dados.cpf)) or (
         dados.modulos is not None and usuario.eh_master  # o acesso de um master só o MASTER muda
     )
     if mexe_na_conta and not _pode_gerir_conta(quem, usuario):
@@ -203,13 +212,16 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
             raise HTTPException(status.HTTP_409_CONFLICT, f"O login {dados.login} já está em uso")
 
     acessos_antes = _texto_acessos(usuario)
-    novos = dados.model_dump(exclude_unset=True, exclude_none=True, exclude={"senha", "master", "modulos", "cpf"})
-    for campo in ("cargo", "matricula"):  # texto vazio apaga
-        if campo in novos and not novos[campo]:
-            novos[campo] = None
+    novos = dados.model_dump(exclude_unset=True, exclude_none=True,
+                             exclude={"senha", "master", "modulos", "cpf", "cargo"})
+    if "matricula" in novos and not novos["matricula"]:  # texto vazio apaga
+        novos["matricula"] = None
     mudancas = diferencas({c: getattr(usuario, c) for c in novos}, novos)
     for campo, valor in novos.items():
         setattr(usuario, campo, valor)
+    if muda_cargo and dados.cargo != usuario.cargo:
+        mudancas["cargo"] = {"de": usuario.cargo_rotulo, "para": cargos.rotulo(dados.cargo)}  # o nome, no histórico
+        usuario.cargo = dados.cargo
 
     if dados.master is not None and dados.master != usuario.eh_master:
         usuario.perfil = Perfil.MASTER if dados.master else Perfil.CLIENTE

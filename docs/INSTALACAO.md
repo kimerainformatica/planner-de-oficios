@@ -70,7 +70,7 @@ copy .env.example .env
 Edite o `.env`, no mínimo `DATABASE_URL` e `JWT_SECRET`, e crie as tabelas:
 
 ```powershell
-alembic upgrade head            # cria/atualiza as tabelas (migrações 0001 … 0020)
+alembic upgrade head            # cria/atualiza as tabelas (migrações 0001 … 0022)
 python -m scripts.inicializar   # cria o 1º administrador (pede a senha) e os feriados nacionais
 ```
 
@@ -102,6 +102,9 @@ precisam da empresa).
 | `DOCUMENTOS_UF` | vazio | UF da linha de data do memorando (ex.: `MA`) |
 | `DOCUMENTOS_URL_PUBLICA` | vazio | Endereço do QR code de verificação (ex.: `http://192.168.0.10:3112`). Vazio: o endereço por onde o app foi aberto. **Informe antes de emitir ofícios**: o PDF do ofício fica guardado com o endereço do momento da emissão |
 | `DOCUMENTOS_DIAS_ATENCAO` | 3 | Prazo dos documentos: quantos dias antes de vencer o documento passa a "em atenção" |
+| `ACERVO_MAX_MB` | `60` | Tamanho máximo de cada arquivo do acervo |
+| `ACERVO_DIAS_REVISAO` | `60` | Dias antes da próxima revisão para o documento aparecer como "revisão chegando" |
+| `ACERVO_OCR` | `true` | Lê o texto dos PDFs digitalizados e das imagens com o OCR do Windows (português), na própria máquina. Precisa do Windows 10/11 com o idioma português; sem ele, os digitalizados ficam sem texto |
 | `STORAGE_DIR` | `backend/storage` | Pasta dos documentos (inclui os arquivos dos chamados) |
 | `CORS_ORIGINS` | `["http://localhost:5173"]` | Origens extras liberadas (o servidor de desenvolvimento do Vite). A rede interna já é liberada |
 

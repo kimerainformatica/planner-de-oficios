@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  CalendarClock, FilePlus2, FileSignature, FileText, FolderOpen, LayoutGrid, LayoutTemplate, LogOut, Menu, ShieldCheck,
-  Signature, Stamp, Users, X,
+  CalendarClock, FilePlus2, FileSignature, FileText, FolderOpen, LayoutGrid, LayoutTemplate, Library, ListChecks, LogOut,
+  Menu, ShieldCheck, Signature, Stamp, Users, X,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { resumoDocumentos } from "../api/endpoints";
+import { resumoAcervo, resumoDocumentos } from "../api/endpoints";
 import logo from "../assets/acqua-logo.svg";
 import { useAuth } from "../auth/AuthContext";
 import { ROTULO_PAPEL_DOCUMENTOS } from "../pages/documentos/comum";
@@ -28,6 +28,7 @@ export function LayoutDocumentos() {
 
   // Esperando a assinatura de quem está no app e prazos vencidos ou vencendo (atualiza a cada minuto)
   const resumo = useQuery({ queryKey: ["documentos-resumo"], queryFn: resumoDocumentos, refetchInterval: 60_000 }).data;
+  const acervo = useQuery({ queryKey: ["acervo-resumo"], queryFn: resumoAcervo, refetchInterval: 300_000 }).data;
   const paraAssinar = resumo?.para_assinar ?? 0;
   const naLista = pathname === "/documentos";
   const busca = new URLSearchParams(search);
@@ -36,12 +37,17 @@ export function LayoutDocumentos() {
 
   const links: Link[] = [
     { para: "/documentos", rotulo: "Documentos", icone: <FileSignature size={19} />,
-      ativo: (naLista && escopo !== "assinar" && !comPrazo) || /^\/documentos\/\d+/.test(pathname) },
+      ativo: (naLista && escopo !== "assinar" && !comPrazo) || /^\/documentos\/\d+$/.test(pathname) },
     { para: "/documentos?escopo=assinar", rotulo: "Para assinar", icone: <Signature size={19} />,
       ativo: naLista && escopo === "assinar", contador: paraAssinar, aviso: "documento(s) aguardando a sua assinatura" },
     { para: "/documentos?prazo=alerta&ordem=prazo", rotulo: "Prazos", icone: <CalendarClock size={19} />,
       ativo: naLista && comPrazo, contador: resumo?.prazos ?? 0, aviso: "documento(s) com prazo vencido ou vencendo" },
     { para: "/documentos?novo=escolher", rotulo: "Novo documento", icone: <FilePlus2 size={19} />, ativo: false },
+    { para: "/documentos/acervo", rotulo: "Acervo", icone: <Library size={19} />,
+      ativo: pathname.startsWith("/documentos/acervo"), contador: acervo?.revisao_vencida ?? 0,
+      aviso: "documento(s) do acervo com a revisão vencida" },
+    { para: "/documentos/lista-mestra", rotulo: "Lista mestra", icone: <ListChecks size={19} />,
+      ativo: pathname === "/documentos/lista-mestra" },
   ];
   const administracao: Link[] = admin
     ? [
@@ -109,10 +115,10 @@ export function LayoutDocumentos() {
             </span>
             <div>
               <strong>{usuario?.nome}</strong>
+              {usuario?.cargo_rotulo && <small className="cargo-linha">{usuario.cargo_rotulo}</small>}
               <small className="perfil-linha">
                 {ehMaster && <ShieldCheck size={13} aria-hidden />}
                 {papel ? ROTULO_PAPEL_DOCUMENTOS[papel] : ""}
-                {usuario?.cargo && ` · ${usuario.cargo}`}
               </small>
             </div>
             <button className="btn-sair" onClick={sair} title="Sair" aria-label="Sair">

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models import Destinatario, Modulo, NivelAlerta, Perfil, StatusOficio, StatusSolicitacao, TipoAnexo
+from app.services import cargos
 from app.services.assinatura_govbr import cpf_valido, mascarar_cpf
 
 
@@ -30,7 +31,8 @@ class UsuarioOut(Esquema):
     login: str
     perfil: Perfil  # global: MASTER ou CLIENTE (o papel em cada módulo está em `modulos`)
     ativo: bool
-    cargo: str | None = None  # vai no bloco de assinatura dos documentos gerados
+    cargo: str | None = None  # código do cargo da unidade (GET /api/usuarios/cargos)
+    cargo_rotulo: str | None = None  # o nome do cargo: lista, menu e bloco de assinatura dos documentos
     matricula: str | None = None
     cpf_mascarado: str | None = None  # o CPF nunca sai inteiro da API
     modulos: list[AcessoModulo] = []
@@ -42,7 +44,7 @@ class UsuarioOut(Esquema):
         if hasattr(v, "modulos_efetivos"):
             return {
                 "id": v.id, "nome": v.nome, "login": v.login, "perfil": v.perfil, "ativo": v.ativo,
-                "cargo": v.cargo, "matricula": v.matricula, "cpf_mascarado": mascarar_cpf(v.cpf),
+                "cargo": v.cargo, "cargo_rotulo": v.cargo_rotulo, "matricula": v.matricula, "cpf_mascarado": mascarar_cpf(v.cpf),
                 "modulos": [
                     {"modulo": a.modulo, "perfil": a.perfil, "empresa_id": a.empresa_id,
                      "empresa_nome": a.empresa.nome if a.empresa else None}
@@ -59,6 +61,16 @@ def _validar_cpf(cpf: str | None) -> str | None:
     if not cpf_valido(digitos):
         raise ValueError("CPF inválido")
     return digitos
+
+
+def _validar_cargo(valor: str | None) -> str | None:
+    return cargos.validar(valor)  # vazio ou null apaga; fora da lista: "Cargo inválido"
+
+
+class CargoOut(Esquema):
+    valor: str  # o código gravado no usuário (não muda nunca)
+    rotulo: str  # o nome mostrado
+    grupo: str  # só organiza o campo de seleção
 
 
 def _validar_acessos(modulos: list[AcessoModulo] | None) -> list[AcessoModulo] | None:
@@ -84,11 +96,12 @@ class UsuarioCriar(Esquema):
     login: str = Field(min_length=3, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
     senha: str = Field(min_length=8, max_length=128)
     master: bool = False  # acesso total a todos os módulos (só o MASTER concede)
-    cargo: str | None = Field(default=None, max_length=120)
+    cargo: str | None = Field(default=None, description="Código do cargo (GET /api/usuarios/cargos); vazio: sem cargo")
     matricula: str | None = Field(default=None, max_length=30)
     cpf: str | None = Field(default=None, max_length=20, description="Confere quem assinou pelo GOV.BR")
     modulos: list[AcessoModulo] = []  # módulos habilitados e o papel em cada um
 
+    validar_cargo = field_validator("cargo")(_validar_cargo)
     validar_cpf = field_validator("cpf")(_validar_cpf)
     validar_modulos = field_validator("modulos")(_validar_acessos)
 
@@ -98,7 +111,7 @@ class UsuarioAtualizar(Esquema):
     login: str | None = Field(default=None, min_length=3, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
     senha: str | None = Field(default=None, min_length=8, max_length=128)
     master: bool | None = None
-    cargo: str | None = Field(default=None, max_length=120, description="Texto vazio apaga")
+    cargo: str | None = Field(default=None, description="Código do cargo; vazio ou null apaga; ausente mantém")
     matricula: str | None = Field(default=None, max_length=30, description="Texto vazio apaga")
     cpf: str | None = Field(default=None, max_length=20, description="Texto vazio apaga")
     # Se vier, define o acesso nos módulos informados e remove o dos módulos que o editor administra e
@@ -106,6 +119,7 @@ class UsuarioAtualizar(Esquema):
     modulos: list[AcessoModulo] | None = None
     ativo: bool | None = None
 
+    validar_cargo = field_validator("cargo")(_validar_cargo)
     validar_cpf = field_validator("cpf")(_validar_cpf)
     validar_modulos = field_validator("modulos")(_validar_acessos)
 

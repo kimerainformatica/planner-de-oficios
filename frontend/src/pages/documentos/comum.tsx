@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { criarDocumento, listarModelos, listarPastas, organizarDocumento } from "../../api/endpoints";
 import { Campo, Carregando, ErroBox, Modal } from "../../components/ui";
 import type {
-  Documento, EstruturaDocumento, EtapaDocumento, FormaAssinatura, OrganizacaoDocumento, StatusDocumento,
+  AlertaPrazo, Documento, EstruturaDocumento, EtapaDocumento, FormaAssinatura, OrganizacaoDocumento, StatusDocumento,
 } from "../../types";
 import { data } from "../../utils/formato";
 
@@ -12,6 +12,10 @@ export const ROTULO_ESTRUTURA: Record<EstruturaDocumento, { nome: string; texto:
   EXTERNO: { nome: "Externo (como o ofício)", texto: "Número, data e destinatário por extenso: tratamento, nome, cargo e endereço." },
   INTERNO: { nome: "Interno (como o memorando)", texto: "Título e número na mesma linha, a data, De e Para." },
   SIMPLES: { nome: "Simples (declaração, relatório, ata…)", texto: "Só o título centralizado com o número, sem destinatário." },
+  CONTROLADO: {
+    nome: "Controlado da Qualidade (POP, protocolo, política…)",
+    texto: "Capa com elaboração, revisão e aprovação, sumário, seções numeradas, histórico de revisões e o cabeçalho de controle (código, versão, emissão e próxima revisão) em todas as páginas. Emitido, entra no acervo.",
+  },
 };
 
 export const ROTULO_FORMA: Record<FormaAssinatura, string> = { APP: "No app, com a senha", GOVBR: "No GOV.BR" };
@@ -52,6 +56,28 @@ export function SeloPrazo({ doc }: { doc: OrganizacaoDocumento }) {
   const classe = doc.alerta_prazo === "ATRASADO" ? "CRITICO" : doc.alerta_prazo === "ATENCAO" ? "ATENCAO" : "NEUTRO";
   return (
     <span className={`selo-doc selo-doc-${classe}`} title={`Prazo: ${data(doc.prazo)}`}>
+      <CalendarClock size={13} aria-hidden /> {texto}
+    </span>
+  );
+}
+
+/** Revisão de um arquivo vigente do acervo: "Revisão vencida há 3 dias", "Revisão em 20 dias", "Revisão 10/02/2027". */
+export function textoRevisao(a: { validade: string | null; dias_revisao: number | null }): string | null {
+  if (!a.validade) return null;
+  if (a.dias_revisao === null) return `Revisão ${data(a.validade)}`;
+  if (a.dias_revisao < 0) return `Revisão vencida há ${-a.dias_revisao} dia${a.dias_revisao === -1 ? "" : "s"}`;
+  if (a.dias_revisao === 0) return "Revisão vence hoje";
+  return a.dias_revisao <= 90 ? `Revisão em ${a.dias_revisao} dias` : `Revisão ${data(a.validade)}`;
+}
+
+export function SeloRevisao({ arquivo }: {
+  arquivo: { validade: string | null; dias_revisao: number | null; alerta_revisao: AlertaPrazo | null };
+}) {
+  const texto = textoRevisao(arquivo);
+  if (!texto || !arquivo.validade) return null;
+  const classe = arquivo.alerta_revisao === "ATRASADO" ? "CRITICO" : arquivo.alerta_revisao === "ATENCAO" ? "ATENCAO" : "NEUTRO";
+  return (
+    <span className={`selo-doc selo-doc-${classe}`} title={`Próxima revisão: ${data(arquivo.validade)}`}>
       <CalendarClock size={13} aria-hidden /> {texto}
     </span>
   );
@@ -119,7 +145,7 @@ export function CartaoOrganizacao({ doc, aoMudar }: { doc: Documento; aoMudar: (
             <select id={i} className="input" value={doc.pasta_id ?? ""} disabled={bloqueado}
               onChange={(e) => salvar.mutate({ pasta_id: e.target.value ? Number(e.target.value) : null })}>
               <option value="">Sem pasta</option>
-              {opcoes.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+              {opcoes.map((p) => <option key={p.id} value={p.id}>{p.caminho || p.nome}</option>)}
               {doc.pasta_id && !opcoes.some((p) => p.id === doc.pasta_id) && <option value={doc.pasta_id}>{doc.pasta_nome}</option>}
             </select>
           )}

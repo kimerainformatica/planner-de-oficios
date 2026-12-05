@@ -7,6 +7,9 @@ Sistema web interno organizado em **módulos**, com um login só:
 - **Manutenções Integradas:** helpdesk em que o operacional abre chamados para as empresas técnicas (MSI, Realiza Predial,
   Realiza Climatização…), com diagnóstico em **24 horas corridas**, relatório técnico, quadro de acompanhamento e
   solicitação de peças que vira um ofício no Planner.
+- **Documentos:** ofícios, memorandos e os modelos da instituição redigidos no app, assinados no app ou pelo GOV.BR,
+  com pastas e prazos; o **acervo** da Qualidade (controle de documentos ONA, lista mestra, busca no texto e OCR) e os
+  documentos do acervo construídos no app.
 
 O que mudou em cada versão está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
 
@@ -124,14 +127,14 @@ O passo a passo completo, com rede, firewall e o MySQL portátil sem administrad
 
 | Ramo | Versão | Módulos | Visual | Situação |
 |---|---|---|---|---|
-| `feature/2.4-planner-de-documentos` | 2.4 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos) | "Correnteza" | Em homologação; parte da 2.3 |
-| `feature/2.3-controle-de-tetos` | 2.3 | Planner de Ofícios + Manutenções Integradas + Documentos | "Correnteza" | Em homologação; parte da 2.2 |
-| `feature/2.2-preventivas-prazos-diagnostico` | 2.2 | Planner de Ofícios + Manutenção Clínica, com preventivas | "Correnteza" | Em homologação; parte da 2.0 |
-| `feature/modulos-manutencao-clinica` | 2.0 | Planner de Ofícios + Manutenção Clínica | "Correnteza" | Em homologação ([pull request #1](https://github.com/kimerainformatica/planner-de-oficios/pull/1)) |
-| `main` | 1.1 | Planner de Ofícios | "Correnteza": menu verde-petróleo, ícones e login animados, fontes próprias | Estável, para computadores com folga de processamento |
-| `visual-classico` | 1.1 | Planner de Ofícios | Clássico, **sem nenhuma animação** nem transição, fontes do sistema | Estável, para computadores mais simples; é o que está no ar hoje |
+| `main` | 2.5 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos e acervo) | "Correnteza" | **Em produção** desde 05/12/2026; tem todas as versões |
+| `feature/2.4-planner-de-documentos` | 2.4 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos) | "Correnteza" | Histórico (já no `main`) |
+| `feature/2.3-controle-de-tetos` | 2.3 | Planner de Ofícios + Manutenções Integradas + Documentos | "Correnteza" | Histórico (já no `main`) |
+| `feature/2.2-preventivas-prazos-diagnostico` | 2.2 | Planner de Ofícios + Manutenção Clínica, com preventivas | "Correnteza" | Histórico (já no `main`) |
+| `feature/modulos-manutencao-clinica` | 2.0 | Planner de Ofícios + Manutenção Clínica | "Correnteza" | Histórico (já no `main`) |
+| `visual-classico` | 1.1 | Planner de Ofícios | Clássico, **sem nenhuma animação** nem transição, fontes do sistema | Estável, para computadores mais simples (sem os módulos da 2.x) |
 
-### Versões 2.0 a 2.2 (2.0 em `feature/modulos-manutencao-clinica`; 2.1 e 2.2 em `feature/2.2-preventivas-prazos-diagnostico`)
+### Versões 2.0 a 2.5 (todas no `main`)
 
 - **Módulos com um login só:** Planner de Ofícios e Manutenções Integradas, com o papel definido por módulo. Todo
   operacional da Manutenção também usa o Planner.
@@ -148,11 +151,13 @@ O passo a passo completo, com rede, firewall e o MySQL portátil sem administrad
 - **Planner de documentos (2.4):** os modelos que a instituição já usa (declaração, relatório, ata, termo…) são
   cadastrados pelo administrador, com prévia em PDF; cada documento escolhe a assinatura (app ou GOV.BR); pastas,
   prazos com alerta, etapas e quadro (rascunho, aguardando assinatura, assinado, concluído, cancelado).
-- **Banco:** migrações 0011 a 0020.
-- **Testes:** 147 testes da API.
+- **Acervo e construção (2.5):** o acervo da Qualidade em pastas e subpastas, com versões, lista mestra (Excel),
+  busca no texto e OCR dos digitalizados; o documento controlado (capa, sumário, cabeçalho de controle, histórico),
+  que entra no acervo ao emitir; os arquivos do acervo construídos no app como rascunhos; e os cargos da unidade.
+- **Banco:** migrações 0011 a 0022.
+- **Testes:** 166 testes da API.
 
-A 2.0 entra no `main` depois da homologação. O `visual-classico` recebe a versão depois disso. O que mudou e como
-aplicar no servidor está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
+O que mudou e como aplicar no servidor está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
 
 ### Custo de cada visual
 
@@ -173,9 +178,9 @@ npm install
 npm run build                  # depois, Ctrl+F5 no navegador
 ```
 
-Para ir para a **2.0**, o banco também muda. Faça o backup, rode `alembic upgrade head` e reinicie o sistema. O passo
-a passo está em [ATUALIZACOES.md](docs/ATUALIZACOES.md#como-aplicar-no-servidor). Depois da migração, voltar para a 1.1 exige
-restaurar o backup do banco.
+O `main` (2.5) muda o banco: faça o backup, rode `alembic upgrade head` e reinicie o sistema. O passo a passo está em
+[ATUALIZACOES.md](docs/ATUALIZACOES.md#como-aplicar-no-servidor). Depois da migração, voltar para a 1.1
+(`visual-classico`) exige restaurar o backup do banco.
 
 ## Estrutura
 

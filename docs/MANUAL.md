@@ -172,7 +172,11 @@ Lista de tudo o que foi feito, filtrável por tipo de atividade e período. Cliq
 - **Operacional sempre tem o Planner:** ao escolher *Operacional* ou *Administrador* na Manutenção, o Planner vem
   como *Cliente* (ou mantém o papel que a pessoa já tinha) e a opção *Sem acesso* some. O técnico fica só na
   Manutenção.
-- **Cargo e matrícula/ID:** saem no bloco de assinatura dos documentos (ofícios e memorandos).
+- **Cargo:** escolhido na lista de cargos da unidade (agrupada por área: direção e gerência, administrativo, TI,
+  qualidade e enfermagem, atendimento e assistência odontológica) ou *Sem cargo definido*. Aparece na lista de
+  usuários, embaixo do nome no menu e no bloco de assinatura dos documentos. **Não dá acesso a nada**: o que a pessoa
+  vê e faz vem do acesso aos módulos.
+- **Matrícula/ID:** sai no bloco de assinatura dos documentos (ofícios e memorandos).
 - **CPF:** opcional; serve só para conferir quem assinou os ofícios pelo GOV.BR. Depois de salvo aparece mascarado.
 - **Editar:** altera nome, login, situação (ativo ou inativo), senha e o acesso aos módulos. Deixe a senha em branco
   para manter a atual. Trocar a senha encerra as sessões abertas daquela pessoa. O administrador de um módulo só
@@ -267,6 +271,39 @@ timbrado). O menu tem **Documentos**, **Para assinar**, **Prazos**, **Novo docum
 - **Conferir um documento:** qualquer pessoa, mesmo sem login, lê o QR code ou abre `/verificar` e digita o código.
   A página diz se o documento é autêntico, se foi cancelado e quem assinou.
 - **Quem vê:** quem elaborou, quem dá o De acordo e os administradores do módulo.
+
+### Acervo
+
+Em **Acervo** ficam os arquivos da instituição (o acervo da Qualidade, por exemplo), nas pastas e subpastas de
+origem. Cada arquivo tem a ficha: título, código, versão, emissão, próxima revisão, tipo e setor.
+
+- **Buscar:** pelo nome, pelo código ou por uma palavra **de dentro do arquivo** (também dos digitalizados lidos por
+  OCR). Filtre por pasta, tipo, setor, situação (vigente ou obsoleto), revisão (chegando ou vencida) e *a conferir*.
+- **Enviar e versões:** redator e administrador enviam arquivos. Quem enviou (ou o administrador) corrige a ficha e põe
+  uma **versão nova**: a anterior fica *obsoleta*, guardada no histórico do arquivo. Só o administrador apaga.
+- **Lista mestra:** os documentos vigentes com código, versão, emissão e próxima revisão, para o controle de
+  documentos da ONA. **Baixar em Excel** gera a planilha para a auditoria.
+- **OCR:** o arquivo digitalizado mostra o selo *OCR*: o texto foi lido da imagem e pode ter letras trocadas.
+- **Construir no app:** na ficha do arquivo, o botão cria no app o **rascunho controlado** do documento, na mesma pasta,
+  com as seções, tabelas, figuras, a capa e o histórico do original. Ele é a versão seguinte do arquivo (o que estava
+  na 02 vira 03) e abre com um aviso que leva ao original; o que veio de OCR abre com aviso vermelho para conferir
+  palavra por palavra. Ao emitir, o documento entra no acervo e o arquivo original fica obsoleto.
+- **Mapa da construção:** o que cada arquivo vira no app (*documento com capa*, *formulário* ou *fica como arquivo*) e
+  por quê. Ficam como arquivo os registros (atas, portarias, certificados), os desenhos (fluxogramas, mapas,
+  organogramas), as apresentações e o que o app já faz (timbrado, modelos do app). Sai também em Excel.
+
+### Documento controlado
+
+O modelo **controlado** é o dos documentos da Qualidade (POP, protocolo, política, regimento…): **capa**, **sumário**,
+**cabeçalho de controle** em todas as páginas (código, versão, emissão, validade) e **histórico de revisões**. Sem
+capa, o modelo é um **formulário** (só o cabeçalho de controle e o título). No cartão *Controle* do rascunho: código,
+versão, validade, distribuição, o que mudou nesta versão, a **aprovação** (um por linha, "Nome | Cargo"; vazio: a do
+modelo) e **página deitada** (para tabelas largas). No texto:
+
+- `# ` seção numerada e `## ` subseção; `- ` item, `  - ` subitem, `1. ` ou `a) ` item numerado;
+- tabela: linhas com `|` entre as células (`|---|` depois da primeira linha marca o cabeçalho); numa célula, `<` junta
+  com a da esquerda e `^` com a de cima;
+- `**negrito**`; **Inserir imagem** envia a figura e põe a linha `[imagem N: legenda]` no texto.
 
 ### Modelos de documento (administrador)
 

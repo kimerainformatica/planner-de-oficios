@@ -112,6 +112,7 @@ export function LayoutManutencao() {
             </span>
             <div>
               <strong>{usuario?.nome}</strong>
+              {usuario?.cargo_rotulo && <small className="cargo-linha">{usuario.cargo_rotulo}</small>}
               <small className="perfil-linha">
                 {ehMaster && <ShieldCheck size={13} aria-hidden />}
                 {papel ? ROTULO_PAPEL_MANUTENCAO[papel] : ""}

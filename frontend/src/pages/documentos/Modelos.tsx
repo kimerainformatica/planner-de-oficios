@@ -11,14 +11,16 @@ const ANO = new Date().getFullYear();
 const NOVO: ModeloEntrada = {
   nome: "", descricao: "", estrutura: "SIMPLES", digitos: 2, recuo_cm: 1.25, forma_assinatura: "APP",
   mostrar_assunto: true, data_no_fim: false, rotulo_ident: "Matrícula", vocativo: "", fecho: "Atenciosamente,",
-  texto_modelo: "", ativo: true,
+  texto_modelo: "", rotulo_tipo: "", aprovadores: "", validade_meses: 24, capa: true, ativo: true,
 };
 
 function paraEntrada(m: ModeloDocumento): ModeloEntrada {
   return {
     nome: m.nome, descricao: m.descricao ?? "", estrutura: m.estrutura, digitos: m.digitos, recuo_cm: m.recuo_cm,
     forma_assinatura: m.forma_assinatura, mostrar_assunto: m.mostrar_assunto, data_no_fim: m.data_no_fim,
-    rotulo_ident: m.rotulo_ident, vocativo: m.vocativo, fecho: m.fecho, texto_modelo: m.texto_modelo, ativo: m.ativo,
+    rotulo_ident: m.rotulo_ident, vocativo: m.vocativo, fecho: m.fecho, texto_modelo: m.texto_modelo,
+    rotulo_tipo: m.rotulo_tipo ?? "", aprovadores: m.aprovadores ?? "", validade_meses: m.validade_meses ?? 24,
+    capa: m.capa !== false, ativo: m.ativo,
   };
 }
 
@@ -82,7 +84,7 @@ export function Modelos() {
                     {m.descricao && <small className="celula-sub">{m.descricao}</small>}
                   </td>
                   <td>{ROTULO_ESTRUTURA[m.estrutura].nome}</td>
-                  <td className="sem-quebra">{exemploNumero(m.digitos)}</td>
+                  <td className="sem-quebra">{m.estrutura === "CONTROLADO" ? "Código da Qualidade" : exemploNumero(m.digitos)}</td>
                   <td>{ROTULO_FORMA[m.forma_assinatura]}</td>
                   <td className="num">{m.em_uso}</td>
                   <td>{m.ativo ? "Ativo" : "Desativado"}</td>
@@ -128,6 +130,7 @@ function ModalModelo({ modelo, aoFechar, aoSalvar }: {
   const [vendo, setVendo] = useState(false);
   const muda = <K extends keyof ModeloEntrada>(campo: K) => (valor: ModeloEntrada[K]) => setF((a) => ({ ...a, [campo]: valor }));
   const sistema = modelo?.sistema ?? false;
+  const controlado = f.estrutura === "CONTROLADO";
   const limpo = (): ModeloEntrada => ({ ...f, nome: f.nome.trim(), descricao: f.descricao?.trim() || null });
   const salvar = useMutation({
     mutationFn: () => (modelo ? atualizarModelo(modelo.codigo, limpo()) : criarModelo(limpo())),
@@ -172,15 +175,45 @@ function ModalModelo({ modelo, aoFechar, aoSalvar }: {
           ))}
         </fieldset>
 
-        <div className="grade-3">
-          <Campo rotulo="Numeração" dica={sistema ? "A do ofício segue o Planner de Ofícios." : "Sequência por pessoa, modelo e ano."}>
-            {(i) => (
-              <select id={i} className="input" value={f.digitos} disabled={sistema}
-                onChange={(e) => muda("digitos")(Number(e.target.value))}>
-                {[2, 3, 4].map((n) => <option key={n} value={n}>{exemploNumero(n)}</option>)}
-              </select>
-            )}
+        {controlado && (
+          <div className="grade-2">
+            <Campo rotulo="Tipo por extenso (capa)" dica="Ex.: POP - PROCEDIMENTO OPERACIONAL PADRÃO. Vazio: o nome do modelo.">
+              {(i) => <input id={i} className="input" maxLength={120} value={f.rotulo_tipo}
+                onChange={(e) => muda("rotulo_tipo")(e.target.value)} />}
+            </Campo>
+            <Campo rotulo="Revisão a cada (meses)" dica="A próxima revisão sugerida é a emissão mais estes meses.">
+              {(i) => <input id={i} className="input" type="number" min={1} max={120} value={f.validade_meses}
+                onChange={(e) => muda("validade_meses")(Number(e.target.value))} />}
+            </Campo>
+          </div>
+        )}
+        {controlado && (
+          <label className="checkbox">
+            <input type="checkbox" checked={f.capa} onChange={(e) => muda("capa")(e.target.checked)} />
+            Com capa, sumário e histórico de revisões (POP, protocolo, política). Sem: formulário (checklist, ficha,
+            matriz), só com o cabeçalho de controle e o título
+          </label>
+        )}
+        {controlado && f.capa && (
+          <Campo rotulo="Aprovação (capa)"
+            dica="Uma pessoa por linha, no formato Nome | Cargo. Saem na capa com espaço para assinar (ex.: os diretores).">
+            {(i) => <textarea id={i} className="input" rows={3} maxLength={2000} value={f.aprovadores}
+              placeholder={"Nome do diretor | Diretor Geral\nNome do diretor | Diretor Clínico"}
+              onChange={(e) => muda("aprovadores")(e.target.value)} />}
           </Campo>
+        )}
+
+        <div className="grade-3">
+          {!controlado && (
+            <Campo rotulo="Numeração" dica={sistema ? "A do ofício segue o Planner de Ofícios." : "Sequência por pessoa, modelo e ano."}>
+              {(i) => (
+                <select id={i} className="input" value={f.digitos} disabled={sistema}
+                  onChange={(e) => muda("digitos")(Number(e.target.value))}>
+                  {[2, 3, 4].map((n) => <option key={n} value={n}>{exemploNumero(n)}</option>)}
+                </select>
+              )}
+            </Campo>
+          )}
           <Campo rotulo="Recuo do parágrafo (cm)">
             {(i) => <input id={i} className="input" type="number" min={0} max={5} step={0.05} value={f.recuo_cm}
               onChange={(e) => muda("recuo_cm")(Number(e.target.value))} />}
@@ -196,14 +229,18 @@ function ModalModelo({ modelo, aoFechar, aoSalvar }: {
         </div>
 
         <div className="grupo opcoes-modelo">
-          <label className="checkbox">
-            <input type="checkbox" checked={f.mostrar_assunto} onChange={(e) => muda("mostrar_assunto")(e.target.checked)} />
-            Imprimir a linha “Assunto:”
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={f.data_no_fim} onChange={(e) => muda("data_no_fim")(e.target.checked)} />
-            Local e data no fim, antes da assinatura
-          </label>
+          {!controlado && (
+            <>
+              <label className="checkbox">
+                <input type="checkbox" checked={f.mostrar_assunto} onChange={(e) => muda("mostrar_assunto")(e.target.checked)} />
+                Imprimir a linha “Assunto:”
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={f.data_no_fim} onChange={(e) => muda("data_no_fim")(e.target.checked)} />
+                Local e data no fim, antes da assinatura
+              </label>
+            </>
+          )}
           {!sistema && (
             <label className="checkbox">
               <input type="checkbox" checked={f.ativo} onChange={(e) => muda("ativo")(e.target.checked)} />
@@ -212,20 +249,24 @@ function ModalModelo({ modelo, aoFechar, aoSalvar }: {
           )}
         </div>
 
-        <div className="grade-3">
-          <Campo rotulo="Vocativo" dica="Ex.: Prezado(a) Senhor(a),">
-            {(i) => <input id={i} className="input" maxLength={160} value={f.vocativo} onChange={(e) => muda("vocativo")(e.target.value)} />}
-          </Campo>
-          <Campo rotulo="Fecho" dica="Ex.: Atenciosamente,">
-            {(i) => <input id={i} className="input" maxLength={120} value={f.fecho} onChange={(e) => muda("fecho")(e.target.value)} />}
-          </Campo>
-          <Campo rotulo="Rótulo da matrícula" dica="Sai antes do número, na assinatura.">
-            {(i) => <input id={i} className="input" maxLength={30} value={f.rotulo_ident} onChange={(e) => muda("rotulo_ident")(e.target.value)} />}
-          </Campo>
-        </div>
+        {!controlado && (
+          <div className="grade-3">
+            <Campo rotulo="Vocativo" dica="Ex.: Prezado(a) Senhor(a),">
+              {(i) => <input id={i} className="input" maxLength={160} value={f.vocativo} onChange={(e) => muda("vocativo")(e.target.value)} />}
+            </Campo>
+            <Campo rotulo="Fecho" dica="Ex.: Atenciosamente,">
+              {(i) => <input id={i} className="input" maxLength={120} value={f.fecho} onChange={(e) => muda("fecho")(e.target.value)} />}
+            </Campo>
+            <Campo rotulo="Rótulo da matrícula" dica="Sai antes do número, na assinatura.">
+              {(i) => <input id={i} className="input" maxLength={30} value={f.rotulo_ident} onChange={(e) => muda("rotulo_ident")(e.target.value)} />}
+            </Campo>
+          </div>
+        )}
 
         <Campo rotulo="Texto do modelo"
-          dica="O texto com que o rascunho começa. Deixe marcas como [NOME] para quem redige completar. Uma linha que começa com “# ” vira título de seção, e com “- ”, item de lista.">
+          dica={controlado
+            ? "As seções do documento, uma por linha começando com “# ” (saem numeradas e no sumário; Referências, Anexos e Siglas, sem número), com o texto de orientação embaixo. “- ” vira item de lista."
+            : "O texto com que o rascunho começa. Deixe marcas como [NOME] para quem redige completar. Uma linha que começa com “# ” vira título de seção, e com “- ”, item de lista."}>
           {(i) => <textarea id={i} className="input texto-documento" rows={10} maxLength={30000} value={f.texto_modelo}
             onChange={(e) => muda("texto_modelo")(e.target.value)} />}
         </Campo>

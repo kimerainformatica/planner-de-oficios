@@ -576,3 +576,427 @@
     padding: 6px 10px;
   }
 }
+
+/* ================= Acervo (arquivos da instituição e controle de documentos) ================= */
+
+.indicadores-acervo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.indicador-acervo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.indicador-acervo strong {
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+.indicador-acervo span {
+  color: var(--texto-suave);
+  font-size: 0.82rem;
+}
+.indicador-acervo.critico strong {
+  color: var(--critico-forte);
+}
+.indicador-acervo.atencao strong {
+  color: var(--atencao-forte);
+}
+.indicador-acervo.normal strong {
+  color: var(--normal-forte);
+}
+
+/* construção no app: o cartão da ficha, a marca na lista e o mapa */
+.cartao-construcao.construcao-feito {
+  border-color: var(--normal-borda);
+  background: var(--normal-fundo);
+}
+.cartao-construcao p {
+  margin: 0 0 8px;
+}
+.selo-link {
+  text-decoration: none;
+}
+.selo-link:hover {
+  text-decoration: underline;
+}
+.selo-mapa-DOCUMENTO {
+  color: var(--normal);
+  background: var(--normal-fundo);
+  border-color: var(--normal-borda);
+}
+.selo-mapa-FORMULARIO {
+  color: var(--primaria);
+  background: var(--primaria-suave);
+  border-color: var(--normal-borda);
+}
+.selo-mapa-ARQUIVO {
+  color: var(--texto-suave);
+  background: var(--superficie-2);
+  border-color: var(--borda);
+}
+.tabela-mapa {
+  table-layout: fixed;
+  width: 100%;
+}
+.tabela-mapa th:nth-child(1) {
+  width: 40%;
+}
+.tabela-mapa th:nth-child(2) {
+  width: 17%;
+}
+.tabela-mapa th:nth-child(4) {
+  width: 120px;
+}
+.tabela-mapa td,
+.tabela-mapa td.sem-quebra {
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mapa-arquivo {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.mapa-arquivo svg {
+  flex: none;
+  margin-top: 2px;
+}
+.mapa-motivo {
+  color: var(--texto-suave);
+  font-size: 0.86rem;
+}
+@media (max-width: 900px) {
+  .tabela-mapa {
+    table-layout: auto;
+    min-width: 720px;
+  }
+}
+.indicador-acervo.ativo {
+  border-color: var(--primaria);
+  background: var(--primaria-suave);
+}
+.indicador-acervo:hover:not(:disabled) {
+  border-color: var(--primaria);
+}
+.indicador-acervo:disabled {
+  cursor: default;
+}
+.indicador-acervo:focus-visible {
+  outline: 2px solid var(--foco);
+  outline-offset: 2px;
+}
+
+/* árvore de pastas à esquerda, arquivos à direita */
+.acervo-grade {
+  display: grid;
+  grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.arvore-pastas {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  padding: 8px;
+}
+.no-pasta {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+.no-pasta.raiz {
+  width: 100%;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 7px 8px;
+  border: 0;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.no-pasta.ativo {
+  background: var(--primaria-suave);
+}
+.no-pasta.ativo .no-escolher,
+.no-pasta.raiz.ativo {
+  color: var(--primaria);
+  font-weight: 700;
+}
+.no-abrir {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.no-escolher {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.no-escolher:hover,
+.no-pasta.raiz:hover {
+  background: var(--superficie-2);
+}
+.no-escolher svg,
+.no-pasta.raiz svg {
+  flex: none;
+  color: var(--marca-azul);
+}
+.no-escolher:focus-visible,
+.no-abrir:focus-visible,
+.no-pasta.raiz:focus-visible {
+  outline: 2px solid var(--foco);
+  outline-offset: 1px;
+}
+.no-nome {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.no-total {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--superficie-2);
+  color: var(--texto-suave);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.no-pasta.vazia .no-nome {
+  color: var(--texto-suave);
+}
+
+/* nomes longos de setor (comissões) não esticam o filtro */
+.acervo-lista .filtros-documentos select.input {
+  max-width: 230px;
+}
+.item-acervo-meta .etiqueta-pasta {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.opcoes-acervo {
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: -8px 0 12px;
+}
+.contagem-acervo {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+}
+.lista-acervo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.item-acervo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  background: var(--superficie);
+  cursor: pointer;
+}
+.item-acervo:hover {
+  border-color: var(--primaria);
+}
+.item-acervo.obsoleto {
+  opacity: 0.72;
+}
+.item-acervo-icone {
+  display: inline-flex;
+  color: var(--texto-suave);
+}
+.ic-pdf {
+  color: var(--critico);
+}
+.ic-planilha {
+  color: var(--normal);
+}
+.ic-apresentacao {
+  color: var(--atencao);
+}
+.ic-texto {
+  color: var(--marca-azul);
+}
+.ic-imagem {
+  color: var(--primaria);
+}
+.item-acervo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 3px;
+  color: var(--texto-suave);
+  font-size: 0.8rem;
+}
+.item-acervo-selos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 320px;
+}
+.codigo-qualidade {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--borda);
+  border-radius: 5px;
+  background: var(--superficie-2);
+  color: var(--texto);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.trecho-busca {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--texto-suave);
+  font-size: 0.82rem;
+  font-style: italic;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* ficha de um arquivo */
+.titulo-arquivo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.titulo-arquivo svg {
+  flex: none;
+}
+.selos-arquivo {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.acervo-detalhe {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.75fr);
+  margin-top: 14px;
+}
+.acervo-detalhe > .cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.acervo-lateral {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.acervo-lateral .cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sem-borda {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lista-versoes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lista-versoes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--borda);
+}
+.lista-versoes li:last-child {
+  border-bottom: 0;
+}
+.lista-simples {
+  margin: 0;
+  padding-left: 18px;
+}
+.lista-simples li + li {
+  margin-top: 4px;
+}
+.quebra {
+  overflow-wrap: anywhere;
+}
+.tabela-lista-mestra td {
+  white-space: normal;
+}
+
+@media (max-width: 960px) {
+  .acervo-grade,
+  .acervo-detalhe {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arvore-pastas {
+    position: static;
+    max-height: 320px;
+  }
+}
+@media (max-width: 640px) {
+  .item-acervo {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .item-acervo-selos {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+    max-width: none;
+  }
+}

@@ -4,6 +4,7 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 
 | Versão | Data | Ramo | Resumo |
 |---|---|---|---|
+| 2.5 | 05/12/2026 | `main` | Acervo da Qualidade (controle de documentos ONA, lista mestra, busca no texto e OCR), os documentos do acervo construídos no app e os cargos da unidade |
 | 2.4 | 25/11/2026 | `feature/2.4-planner-de-documentos` | Planner de documentos: modelos da instituição, assinatura escolhida em cada documento, pastas, prazos com alerta, etapas e quadro |
 | 2.3 | 20/11/2026 | `feature/2.3-controle-de-tetos` | Módulo Documentos: ofícios e memorandos no modelo da unidade, com assinatura no app (memorandos) e pelo GOV.BR (ofícios), verificação e integração ao Planner |
 | 2.2 | 14/11/2026 | `feature/2.2-preventivas-prazos-diagnostico` | Prazos em dias e horas corridas; seção Diagnóstico técnico, com relatório externo e do sistema interligados e editáveis |
@@ -11,6 +12,72 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 | 2.0 | 13/11/2026 | `feature/modulos-manutencao-clinica` | Módulos, Manutenção Clínica (helpdesk) e solicitação de peças integrada ao Planner |
 | 1.1 | 04/11/2026 | `main` | Documentação dos recursos de servidor e do custo de cada visual |
 | 1.0 | 26/10/2026 | `main` | Planner de Ofícios: sistema, testes e documentação |
+
+## 2.5 · Acervo da Qualidade, documentos construídos no app e cargos
+
+A partir da 2.5 o `main` tem todas as versões (2.0 a 2.5). Os ramos `feature/…` ficam só como histórico.
+
+### O que mudou
+
+- **Acervo** (módulo Documentos): os arquivos da instituição, em pastas e subpastas, com a ficha de cada um (título,
+  código, versão, emissão, próxima revisão, tipo e setor). Busca no nome, no código e **no texto dos arquivos**;
+  filtros por pasta, tipo, setor, situação e revisão. Redator e administrador enviam arquivos; quem enviou ou o
+  administrador muda a ficha e põe **versões novas** (a anterior fica obsoleta, guardada); só o administrador apaga.
+- **Controle de documentos (ONA):** a **Lista mestra** mostra os documentos vigentes com código, versão, emissão e
+  próxima revisão, e sai em Excel para a auditoria. O documento perto da revisão (`ACERVO_DIAS_REVISAO`, padrão 60
+  dias) ou vencido aparece marcado.
+- **Documento controlado:** modelo com **capa, sumário, cabeçalho de controle** (código, versão, emissão, validade) e
+  **histórico de revisões**; emitido no app, entra sozinho no acervo, na pasta dele, e deixa obsoleta a versão
+  anterior. Modelo sem capa = **formulário** (só o cabeçalho de controle e o título). Opções novas: **página deitada**,
+  **aprovação** própria do documento e **imagens** no texto.
+- **Marcação nova no texto do controlado:** `## ` subseção, `1. ` e `a) ` itens numerados, `  - ` subitem,
+  tabelas com `|` (`<` junta com a célula da esquerda, `^` com a de cima), `[imagem N]` e `**negrito**`.
+- **Importação:** `python -m scripts.importar_acervo` traz uma pasta inteira (com as subpastas) para o acervo.
+- **OCR dos digitalizados:** os PDFs escaneados e as imagens são lidos pelo OCR do Windows, em português, na própria
+  máquina (nada sai dela), e passam a ser achados pela busca. O item lido por OCR fica marcado.
+- **Construir no app:** os documentos do acervo (Word, Excel, PDF e digitalizados) viram **rascunhos controlados**
+  no app, cada um na pasta do arquivo, com as seções, tabelas, figuras, a capa e o histórico do original. O rascunho é
+  a **versão seguinte** do arquivo; emitido, o arquivo original fica obsoleto. O **Mapa da construção** (tela e Excel)
+  diz o que cada arquivo vira (documento com capa, formulário ou fica como arquivo) e por quê. Registros (atas,
+  portarias, certificados), desenhos (fluxogramas, mapas), apresentações e o que o app já faz ficam como arquivo. Em
+  cada arquivo há o botão **Construir no app**; para todos de uma vez, `python -m scripts.construir_acervo`.
+- **Cargos da unidade:** o cargo do usuário deixa de ser texto livre e passa a ser escolhido numa lista de 34 cargos
+  em 6 grupos (direção e gerência, administrativo, TI, qualidade e enfermagem, atendimento, assistência
+  odontológica; os de dentista, um por especialidade). O cargo aparece na lista de usuários, embaixo do nome no menu e
+  no bloco de assinatura dos documentos. Não dá acesso a nada.
+
+### Banco de dados
+
+| Migração | O que faz |
+|---|---|
+| `0021_acervo` | Cria `acervo_arquivos` (ficha, texto lido, versões, situação, `ocr`) e `documentos_imagens`; `modelos_documento.capa`; `documentos.acervo_origem_id` (o arquivo de que o documento foi construído) e o corpo do documento em `MEDIUMTEXT` |
+| `0022_cargos` | `usuarios.cargo` passa a guardar o código do cargo (até 40 caracteres). O texto antigo vira o código do cargo com as mesmas palavras ("GERENTE OPERACIONAL" → Gerência Operacional); o que não corresponde fica vazio, com aviso no log |
+
+As duas foram ensaiadas num MySQL separado com uma cópia do banco do servidor: subida, volta e subida de novo, com
+todos os documentos lidos, o PDF gerado e o hash da emissão conferido.
+
+### Como aplicar no servidor
+
+1. Faça o **backup do banco** e da pasta `storage`.
+2. Atualize o código para o `main` e, em `backend`, rode `.venv\Scripts\pip install -r requirements.txt` (bibliotecas
+   novas: `pypdf`, `pypdfium2` e os pacotes `winrt-*` do OCR) e `alembic upgrade head`. Confira com `alembic current`:
+   deve mostrar `0022 (head)`.
+3. Opcional, no `backend/.env`: `ACERVO_MAX_MB` (padrão 60), `ACERVO_DIAS_REVISAO` (60) e `ACERVO_OCR` (true).
+4. Gere as telas (`npm run build` em `frontend`) e reinicie o sistema.
+5. Para trazer o acervo de uma pasta (como administrador do módulo Documentos), em `backend`:
+   `python -m scripts.importar_acervo "<pasta>" --pasta-raiz Qualidade --login <login>` (simula) e depois com
+   `--aplicar`. Depois, `python -m scripts.construir_acervo --login <login> --ocr --aplicar --mapa mapa.xlsx` lê os
+   digitalizados e constrói os rascunhos.
+6. Em **Usuários**, confira o cargo de cada pessoa (o log da migração 0022 lista os que ficaram vazios).
+
+### Testes
+
+- **API:** 166 testes passando. Os novos cobrem o acervo (envio, ficha, versões, obsoleto, busca no texto, lista
+  mestra, importação), o documento controlado (capa, sumário, histórico, formulário, página deitada, imagens, tabela
+  longa quebrando a página), a construção a partir do Word, da planilha, do PDF e do digitalizado (OCR), o mapa e os
+  cargos (a lista, o que o servidor aceita, o cargo no documento e a conversão do texto antigo).
+- **Front-end:** checagem de tipos e `npm run build` sem erros. Telas conferidas no navegador com o acervo real da
+  Qualidade numa cópia local: 466 arquivos mapeados, 176 construídos no app e os PDFs gerados sem erro (972 páginas nos 175 conferidos).
 
 ## 2.4 · Planner de documentos
 
