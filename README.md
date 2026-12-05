@@ -1,19 +1,52 @@
 # Planner de Ofícios · Instituto ACQUA
 
-Sistema web interno para cadastrar ofícios, guardar os documentos e acompanhar o prazo de resposta e de entrega em
-**dias úteis**, com alertas de atenção e crítico, painel de indicadores e registro de tudo o que foi alterado.
+Sistema web interno organizado em **módulos**, com um login só:
 
-> **Versão 2.0 em homologação:** módulos e Manutenção Clínica (helpdesk) integrada ao Planner, no ramo
-> `feature/modulos-manutencao-clinica` ([pull request #1](https://github.com/kimerainformatica/planner-de-oficios/pull/1)). Veja [Versões e ramos](#versões-e-ramos).
+- **Planner de Ofícios:** cadastra ofícios, guarda os documentos e acompanha o prazo de resposta e de entrega em
+  **dias corridos**, com alertas de atenção e crítico, painel de indicadores e registro de tudo o que foi alterado.
+- **Manutenções Integradas:** helpdesk em que o operacional abre chamados para as empresas técnicas (MSI, Realiza Predial,
+  Realiza Climatização…), com diagnóstico em **24 horas corridas**, relatório técnico, quadro de acompanhamento e
+  solicitação de peças que vira um ofício no Planner.
+- **Documentos:** ofícios, memorandos e os modelos da instituição redigidos no app, assinados no app ou pelo GOV.BR,
+  com pastas e prazos; o **acervo** da Qualidade (controle de documentos ONA, lista mestra, busca no texto e OCR) e os
+  documentos do acervo construídos no app.
+
+O que mudou em cada versão está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
 
 ![Painel do Planner de Ofícios](docs/imagens/painel.png)
 
-## O que ele faz
+## Módulos e perfis
+
+- Depois do login, a tela **Módulos** mostra só os módulos liberados para a pessoa (com um só, ela vai direto).
+- O papel é **por módulo**: administrador ou cliente no Planner; administrador, operacional ou técnico na Manutenção.
+  O **master** administra todos.
+- O master cadastra e edita o acesso aos dois módulos. O administrador de um módulo só mexe no acesso a esse módulo.
+- Todo **operacional** da Manutenção também usa o Planner (como cliente, ou o papel que tiver lá). O **técnico** só
+  vê a Manutenção, e só os chamados da própria empresa.
+
+## Manutenções Integradas
+
+- **Chamado:** empresa técnica, título, descrição do problema, local, equipamento e data/hora da ocorrência.
+- **Prazo de diagnóstico:** 24 horas corridas por empresa (ajustável), contadas da abertura. Situação ao vivo: no prazo, vencendo, atrasado, cumprido ou cumprido com atraso.
+- **Diagnóstico técnico:** numa seção só do chamado, o técnico registra o **relatório externo** da empresa e/ou o
+  **relatório técnico** no modelo do sistema (com PDF), com a data e a hora em que diagnosticou. Tudo pode ser
+  editado depois no mesmo lugar, e cada alteração fica na linha do tempo.
+- **Tempo de solução:** ao concluir, o chamado grava quanto demorou do diagnóstico à solução (em horas corridas).
+- **Painel e quadro:** indicadores por empresa e um quadro por etapa (aguardando diagnóstico, em execução, aguardando
+  peças, concluídos), atualizado a cada 30 segundos. O técnico tem o próprio painel.
+- **Preventivas:** planos com a periodicidade de cada rotina, agenda, registro da realização com evidência e
+  **ateste** de quem fiscaliza. Mostra o previsto x realizado por empresa.
+- **Avisos:** as pendências de cada pessoa ficam dentro do sistema, com o número no menu (não há envio de e-mail).
+- **Peças e equipamentos:** o operacional pede pelo chamado. O pedido vira um ofício no Planner, ligado ao chamado.
+  Um ofício que já existe no Planner também pode ser vinculado ao chamado.
+  Os documentos são anexados no Planner, e tudo o que acontece com o ofício aparece na linha do tempo do chamado.
+
+## Planner de Ofícios
 
 - **Cadastro de ofícios:** número, data, tipo, destinatário (SES, ACQUA ou outro, com setor), protocolo, observação,
   o documento do ofício e um documento de referência.
-- **Prazo em dias úteis:** conta de segunda a sexta, sem os feriados cadastrados. Com os limites padrão, o ofício fica
-  *em atenção* com 30 dias úteis e *crítico* com 45.
+- **Prazo em dias corridos:** conta todos os dias desde a data do ofício (ou da resposta, na etapa de entrega). Com
+  os limites padrão, o ofício fica *em atenção* com 30 dias e *crítico* com 45.
 - **Caminho do ofício:** pendente de resposta → resposta confirmada → (se o tipo exigir) pendente de recebimento →
   recebido. Uma resposta não confirmada pode ser reaberta, e o prazo reinicia.
 - **Evidências:** documento da resposta e comprovante de entrega, ligados ao evento do histórico.
@@ -26,6 +59,8 @@ Sistema web interno para cadastrar ofícios, guardar os documentos e acompanhar 
 - **Segurança dos arquivos:**
   - **lixeira:** um documento substituído ou removido pode ser restaurado;
   - **verificação diária:** confere se cada arquivo existe e não foi alterado, pelo hash SHA-256 guardado no envio.
+- **Integração com o módulo Documentos:** o ofício redigido lá pode entrar no Planner na emissão, com o PDF ligado a
+  ele; quem tem o módulo vê o atalho *Redigir ofício* no menu.
 - **Atividades:** toda alteração fica registrada com quem fez, quando e o valor antigo → novo.
 - **Visual:**
   - identidade do Instituto ACQUA, com tema claro, escuro ou automático;
@@ -79,8 +114,9 @@ O passo a passo completo, com rede, firewall e o MySQL portátil sem administrad
 
 | Documento | Para quem | Conteúdo |
 |---|---|---|
+| [Atualizações](docs/ATUALIZACOES.md) | Todos | O que mudou em cada versão e como aplicar no servidor |
 | [Manual do usuário](docs/MANUAL.md) | Quem usa o sistema | Telas, perfis e o passo a passo de cada tarefa |
-| [Regras de negócio](docs/REGRAS.md) | Todos | Prazos, status, entrega, anexos, perfis, correções e exclusões |
+| [Regras de negócio](docs/REGRAS.md) | Todos | Módulos e acessos, prazos, status, entrega, anexos, correções, exclusões e o helpdesk da Manutenção |
 | [Instalação e operação](docs/INSTALACAO.md) | Quem mantém o servidor | Instalar, configurar (`.env`), ligar, rede, backup, atualizações, feriados |
 | [Recursos de servidor](docs/RECURSOS-SERVIDOR.md) | Quem mantém o servidor | Processador, RAM, threads, disco e rede medidos, o servidor necessário e o custo de cada visual no navegador |
 | [Arquitetura](docs/ARQUITETURA.md) | Desenvolvedores | Estrutura, modelo de dados, fluxo de status, segurança, visual |
@@ -91,24 +127,37 @@ O passo a passo completo, com rede, firewall e o MySQL portátil sem administrad
 
 | Ramo | Versão | Módulos | Visual | Situação |
 |---|---|---|---|---|
-| `feature/modulos-manutencao-clinica` | 2.0 | Planner de Ofícios + Manutenção Clínica | "Correnteza" | Em homologação ([pull request #1](https://github.com/kimerainformatica/planner-de-oficios/pull/1)) |
-| `main` | 1.1 | Planner de Ofícios | "Correnteza": menu verde-petróleo, ícones e login animados, fontes próprias | Estável, para computadores com folga de processamento |
-| `visual-classico` | 1.1 | Planner de Ofícios | Clássico, **sem nenhuma animação** nem transição, fontes do sistema | Estável, para computadores mais simples; é o que está no ar hoje |
+| `main` | 2.5 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos e acervo) | "Correnteza" | **Em produção** desde 05/12/2026; tem todas as versões |
+| `feature/2.4-planner-de-documentos` | 2.4 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos) | "Correnteza" | Histórico (já no `main`) |
+| `feature/2.3-controle-de-tetos` | 2.3 | Planner de Ofícios + Manutenções Integradas + Documentos | "Correnteza" | Histórico (já no `main`) |
+| `feature/2.2-preventivas-prazos-diagnostico` | 2.2 | Planner de Ofícios + Manutenção Clínica, com preventivas | "Correnteza" | Histórico (já no `main`) |
+| `feature/modulos-manutencao-clinica` | 2.0 | Planner de Ofícios + Manutenção Clínica | "Correnteza" | Histórico (já no `main`) |
+| `visual-classico` | 1.1 | Planner de Ofícios | Clássico, **sem nenhuma animação** nem transição, fontes do sistema | Estável, para computadores mais simples (sem os módulos da 2.x) |
 
-### Versão 2.0 (ramo `feature/modulos-manutencao-clinica`)
+### Versões 2.0 a 2.5 (todas no `main`)
 
-- **Módulos com um login só:** Planner de Ofícios e Manutenção Clínica, com o papel definido por módulo. Todo
+- **Módulos com um login só:** Planner de Ofícios e Manutenções Integradas, com o papel definido por módulo. Todo
   operacional da Manutenção também usa o Planner.
-- **Manutenção Clínica (helpdesk):** chamados para MSI, Realiza Predial e Realiza Climatização, com diagnóstico em
-  24 horas úteis. O técnico tem login próprio e responde com um relatório técnico em PDF. O sistema mostra o tempo de
+- **Manutenções Integradas (helpdesk):** chamados para MSI, Realiza Predial e Realiza Climatização, com diagnóstico em
+  24 horas corridas. O técnico tem login próprio e responde com um relatório técnico em PDF. O sistema mostra o tempo de
   solução e um quadro de acompanhamento.
 - **Peças e equipamentos:** o pedido feito no chamado vira um ofício no Planner. Os documentos são anexados no
   Planner, e o chamado acompanha cada passo.
-- **Banco:** migrações 0011 a 0014.
-- **Testes:** 104 testes da API.
+- **Prazos em dias corridos e data do diagnóstico editável (2.2).**
+- **Preventivas e avisos (2.1):** planos com periodicidade, registro com evidência, ateste e avisos internos.
+- **Módulo Documentos (2.3):** ofícios e memorandos redigidos no app, no modelo da unidade (timbrado, Times New Roman
+  12 no corpo, recuos do modelo), com número automático, código de verificação com QR code, assinatura à mão ou
+  eletrônica (memorando no app; ofício pelo GOV.BR, com conferência do certificado) e verificação pública. Integrado ao Planner: o ofício emitido pode entrar lá com os prazos.
+- **Planner de documentos (2.4):** os modelos que a instituição já usa (declaração, relatório, ata, termo…) são
+  cadastrados pelo administrador, com prévia em PDF; cada documento escolhe a assinatura (app ou GOV.BR); pastas,
+  prazos com alerta, etapas e quadro (rascunho, aguardando assinatura, assinado, concluído, cancelado).
+- **Acervo e construção (2.5):** o acervo da Qualidade em pastas e subpastas, com versões, lista mestra (Excel),
+  busca no texto e OCR dos digitalizados; o documento controlado (capa, sumário, cabeçalho de controle, histórico),
+  que entra no acervo ao emitir; os arquivos do acervo construídos no app como rascunhos; e os cargos da unidade.
+- **Banco:** migrações 0011 a 0022.
+- **Testes:** 166 testes da API.
 
-A 2.0 entra no `main` depois da homologação. O `visual-classico` recebe a versão depois disso. O que mudou e como
-aplicar no servidor está em [docs/ATUALIZACOES.md](https://github.com/kimerainformatica/planner-de-oficios/blob/feature/modulos-manutencao-clinica/docs/ATUALIZACOES.md).
+O que mudou e como aplicar no servidor está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
 
 ### Custo de cada visual
 
@@ -129,16 +178,16 @@ npm install
 npm run build                  # depois, Ctrl+F5 no navegador
 ```
 
-Para ir para a **2.0**, o banco também muda. Faça o backup, rode `alembic upgrade head` e reinicie o sistema. O passo
-a passo está em [ATUALIZACOES.md](https://github.com/kimerainformatica/planner-de-oficios/blob/feature/modulos-manutencao-clinica/docs/ATUALIZACOES.md#como-aplicar-no-servidor). Depois da migração, voltar para a 1.1 exige
-restaurar o backup do banco.
+O `main` (2.5) muda o banco: faça o backup, rode `alembic upgrade head` e reinicie o sistema. O passo a passo está em
+[ATUALIZACOES.md](docs/ATUALIZACOES.md#como-aplicar-no-servidor). Depois da migração, voltar para a 1.1
+(`visual-classico`) exige restaurar o backup do banco.
 
 ## Estrutura
 
 ```
 backend/              API FastAPI (também serve frontend/dist)
   app/                models, schemas, routers, services
-  alembic/            migrações do banco (0001 … 0010)
+  alembic/            migrações do banco (0001 … 0020)
   scripts/            inicializar.py (1º admin + feriados), definir_perfil.py
   tests/              testes da API (pytest, SQLite em memória)
   tests_e2e/          testes de tela (Playwright)
@@ -153,7 +202,7 @@ docker-compose.yml    MySQL 8.4 isolado (alternativa com Docker)
 
 ```powershell
 cd backend
-.venv\Scripts\python -m pytest              # API: 62 testes, não precisam do MySQL
+.venv\Scripts\python -m pytest              # API: 147 testes, não precisam do MySQL
 .venv\Scripts\python -m pytest tests_e2e    # telas: 9 fluxos no Edge (compile o front antes)
 ```
 

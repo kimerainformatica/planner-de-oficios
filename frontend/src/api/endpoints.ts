@@ -1,18 +1,33 @@
 import type {
+  AcessoModulo,
+  CargoUsuario,
   Analise,
+  AnexoOficio,
   Anexo,
   AnexoLixeira,
   Atividade,
+  Chamado,
+  ChamadoDetalhe,
+  EmpresaManutencao,
+  FiltrosChamado,
+  Interacao,
+  PainelManutencao,
+  QuadroChamados,
+  RelatorioTecnico,
+  TipoSolicitacao,
   Destinatario,
   Feriado,
   Filtros,
   FiltrosAtividade,
   FiltrosOficio,
+  Modulo,
+  ModuloDisponivel,
   Oficio,
   OficioDetalhe,
+  OficioDisponivel,
   Pagina,
-  Perfil,
   Prazos,
+  ResumoManutencao,
   Resumo,
   SolicitacaoExclusao,
   StatusOficio,
@@ -23,6 +38,17 @@ import type {
   Token,
   Usuario,
   VerificacaoArquivos,
+} from "../types";
+import type {
+  Avisos, FiltrosPreventiva, PaginaPreventivas, PlanoPreventiva, Preventiva, Unidade,
+} from "../types";
+import type {
+  Assinante, CamposDocumento, Documento, EtapaDocumento, ModeloDocumento, ModeloEntrada, PaginaDocumentos,
+  PastaDocumento, QuadroDocumentos, StatusDocumento, Timbrado, TipoDocumento, VerificacaoDocumento,
+} from "../types";
+import type {
+  ArquivoAcervoDetalhe, LinhaListaMestra, LinhaMapaAcervo, PaginaAcervo, ResultadoConstrucao, ResumoAcervo,
+  SituacaoArquivo,
 } from "../types";
 import { api, requisicao } from "./client";
 
@@ -164,14 +190,179 @@ export const sugestoesSetor = (destinatario: Destinatario) =>
 
 // ---------- usuários ----------
 
-export const listarUsuarios = () => api<Usuario[]>("/usuarios");
+/** `modulo` filtra quem tem acesso a ele (o MASTER sempre tem). */
+export const listarUsuarios = (modulo?: Modulo) =>
+  api<Usuario[]>(`/usuarios${modulo ? `?modulo=${modulo}` : ""}`);
 
-export const criarUsuario = (dados: { nome: string; login: string; senha: string; perfil: Perfil }) =>
-  api<Usuario>("/usuarios", { method: "POST", body: json(dados) });
+/** Cargos da unidade, na ordem do campo de seleção (quem cadastra usuários). */
+export const listarCargos = () => api<CargoUsuario[]>("/usuarios/cargos");
+
+export const criarUsuario = (dados: {
+  nome: string;
+  login: string;
+  senha: string;
+  master?: boolean;
+  /** Código do cargo; null: sem cargo */
+  cargo?: string | null;
+  matricula?: string;
+  cpf?: string;
+  modulos: AcessoModulo[];
+}) => api<Usuario>("/usuarios", { method: "POST", body: json(dados) });
+
+// ---------- módulos ----------
+
+export const listarModulos = () => api<ModuloDisponivel[]>("/modulos");
+
+// ---------- Manutenções Integradas (helpdesk) ----------
+
+export const resumoManutencao = () => api<ResumoManutencao>("/manutencao/resumo");
+
+export const painelManutencao = () => api<PainelManutencao>("/manutencao/painel");
+
+export const listarEmpresas = (ativas = false) =>
+  api<EmpresaManutencao[]>("/manutencao/empresas", { params: { ativas: ativas || undefined } });
+
+export const criarEmpresa = (dados: { nome: string; descricao?: string | null; prazo_horas: number }) =>
+  api<EmpresaManutencao>("/manutencao/empresas", { method: "POST", body: json(dados) });
+
+export const atualizarEmpresa = (
+  id: number,
+  dados: Partial<{ nome: string; descricao: string | null; prazo_horas: number; ativo: boolean }>,
+) => api<EmpresaManutencao>(`/manutencao/empresas/${id}`, { method: "PATCH", body: json(dados) });
+
+export const excluirEmpresa = (id: number) => api<void>(`/manutencao/empresas/${id}`, { method: "DELETE" });
+
+export const listarChamados = (f: FiltrosChamado) =>
+  api<Pagina<Chamado>>("/manutencao/chamados", { params: { ...f, por_pagina: 20 } });
+
+export const verChamado = (id: number) => api<ChamadoDetalhe>(`/manutencao/chamados/${id}`);
+
+export const abrirChamado = (dados: {
+  empresa_id: number;
+  titulo: string;
+  descricao: string;
+  local?: string | null;
+  equipamento?: string | null;
+  ocorrido_em?: string | null;
+}) => api<ChamadoDetalhe>("/manutencao/chamados", { method: "POST", body: json(dados) });
+
+export const quadroChamados = (f: { meus?: boolean; empresa_id?: number; dias?: number }) =>
+  api<QuadroChamados>("/manutencao/quadro", { params: { meus: f.meus || undefined, empresa_id: f.empresa_id, dias: f.dias } });
+
+export const tiposSolicitacao = () => api<TipoSolicitacao[]>("/manutencao/tipos-solicitacao");
+
+/** Solicitação de peças ou equipamentos: cadastra um ofício no Planner ligado ao chamado. */
+export const solicitarPecas = (
+  id: number,
+  dados: {
+    tipo: string;
+    numero: string;
+    data_oficio: string;
+    protocolo?: string | null;
+    destinatario_tipo?: Destinatario | null;
+    destinatario_setor?: string | null;
+    itens: string;
+  },
+) => api<ChamadoDetalhe>(`/manutencao/chamados/${id}/oficios`, { method: "POST", body: json(dados) });
+
+/** Ofícios que já existem no Planner (na visibilidade de quem consulta) e ainda não têm chamado. */
+export const oficiosDisponiveis = (busca: string) =>
+  api<OficioDisponivel[]>("/manutencao/oficios-disponiveis", { params: { busca: busca || undefined } });
+
+export const vincularOficio = (id: number, oficioId: number) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/oficios/${oficioId}`, { method: "PUT" });
+
+export const desvincularOficio = (id: number, oficioId: number) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/oficios/${oficioId}`, { method: "DELETE" });
+
+export const assumirChamado = (id: number) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/assumir`, { method: "POST" });
+
+/** Comentário ou resposta técnica (diagnóstico), com arquivo opcional. */
+export function responderChamado(
+  id: number,
+  dados: { texto?: string; diagnostico?: boolean; diagnosticado_em?: string; arquivo?: File | null },
+) {
+  const corpo = new FormData();
+  if (dados.texto) corpo.append("texto", dados.texto);
+  if (dados.diagnostico) corpo.append("diagnostico", "true");
+  if (dados.diagnostico && dados.diagnosticado_em) corpo.append("diagnosticado_em", dados.diagnosticado_em);
+  if (dados.arquivo) corpo.append("arquivo", dados.arquivo);
+  return api<ChamadoDetalhe>(`/manutencao/chamados/${id}/interacoes`, { method: "POST", body: corpo });
+}
+
+export type RelatorioForm = Omit<
+  RelatorioTecnico,
+  "id" | "codigo" | "chamado_id" | "tecnico" | "empresa" | "criado_em" | "atendido_em"
+> & { atendido_em?: string | null };
+
+export const criarRelatorio = (id: number, dados: RelatorioForm) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/relatorios`, { method: "POST", body: json(dados) });
+
+/** Corrige a data e a hora do diagnóstico (fica registrado na linha do tempo). */
+export const corrigirDiagnostico = (id: number, diagnosticado_em: string, motivo?: string) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/diagnostico`, {
+    method: "PATCH",
+    body: json({ diagnosticado_em, motivo: motivo || null }),
+  });
+
+/** Edita uma resposta técnica (diagnóstico ou complemento): data e hora e resumo. */
+export const editarResposta = (interacaoId: number, dados: { ocorrido_em?: string; texto?: string; motivo?: string }) =>
+  api<ChamadoDetalhe>(`/manutencao/interacoes/${interacaoId}`, { method: "PATCH", body: json(dados) });
+
+/** Edita o relatório técnico (só os campos enviados). */
+export const editarRelatorio = (
+  relatorioId: number,
+  dados: Partial<Omit<RelatorioForm, "atendido_em">> & { atendido_em?: string; motivo?: string },
+) => api<ChamadoDetalhe>(`/manutencao/relatorios/${relatorioId}`, { method: "PATCH", body: json(dados) });
+
+/** Anexa ou substitui o relatório externo de uma resposta técnica ou de um relatório. */
+export function anexarRelatorioExterno(interacaoId: number, arquivo: File, motivo?: string) {
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo);
+  if (motivo) corpo.append("motivo", motivo);
+  return api<ChamadoDetalhe>(`/manutencao/interacoes/${interacaoId}/arquivo`, { method: "PUT", body: corpo });
+}
+
+export const concluirChamado = (id: number, texto?: string) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/concluir`, { method: "POST", body: json({ texto: texto || null }) });
+
+export const reabrirChamado = (id: number, motivo: string) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/reabrir`, { method: "POST", body: json({ motivo }) });
+
+export const cancelarChamado = (id: number, motivo: string) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/cancelar`, { method: "POST", body: json({ motivo }) });
+
+export async function baixarArquivoInteracao(i: Interacao): Promise<Blob> {
+  const resposta = await requisicao(`/manutencao/interacoes/${i.id}/arquivo`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: i.arquivo_mime ?? "application/octet-stream" });
+}
+
+/** Documento do ofício de peças/equipamentos (anexado no Planner), baixado pelo chamado. */
+export async function baixarAnexoOficio(chamadoId: number, anexo: AnexoOficio): Promise<Blob> {
+  const resposta = await requisicao(`/manutencao/chamados/${chamadoId}/oficios/anexos/${anexo.id}`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: anexo.mime_type });
+}
+
+export async function baixarRelatorioPdf(relatorioId: number): Promise<Blob> {
+  const resposta = await requisicao(`/manutencao/relatorios/${relatorioId}/pdf`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: "application/pdf" });
+}
 
 export const atualizarUsuario = (
   id: number,
-  dados: Partial<{ nome: string; login: string; senha: string; perfil: Perfil; ativo: boolean }>,
+  dados: Partial<{
+    nome: string;
+    login: string;
+    senha: string;
+    master: boolean;
+    /** Código do cargo; null apaga; ausente mantém */
+    cargo: string | null;
+    matricula: string;
+    cpf: string;
+    modulos: AcessoModulo[];
+    ativo: boolean;
+  }>,
 ) => api<Usuario>(`/usuarios/${id}`, { method: "PATCH", body: json(dados) });
 
 // ---------- feriados ----------
@@ -209,3 +400,226 @@ export const recusarExclusao = (id: number, resposta: string) =>
 
 export const listarAtividades = (filtros: FiltrosAtividade) =>
   api<Pagina<Atividade>>("/auditoria", { params: { ...filtros } });
+
+// ---------- Manutenção preventiva, avisos internos e unidade ----------
+
+export const unidadeDoServidor = () => api<Unidade>("/unidade");
+
+export const avisosManutencao = () => api<Avisos>("/manutencao/avisos");
+
+export const listarPlanosPreventiva = () => api<PlanoPreventiva[]>("/manutencao/planos-preventiva");
+
+export type PlanoForm = Pick<
+  PlanoPreventiva,
+  "titulo" | "descricao" | "local" | "equipamento" | "intervalo" | "unidade" | "inicio" | "tolerancia_dias"
+>;
+
+export const criarPlanoPreventiva = (dados: PlanoForm & { empresa_id: number }) =>
+  api<PlanoPreventiva>("/manutencao/planos-preventiva", { method: "POST", body: json(dados) });
+
+export const atualizarPlanoPreventiva = (id: number, dados: Partial<PlanoForm & { ativo: boolean }>) =>
+  api<PlanoPreventiva>(`/manutencao/planos-preventiva/${id}`, { method: "PATCH", body: json(dados) });
+
+export const excluirPlanoPreventiva = (id: number) =>
+  api<void>(`/manutencao/planos-preventiva/${id}`, { method: "DELETE" });
+
+export const listarPreventivas = (f: FiltrosPreventiva) =>
+  api<PaginaPreventivas>("/manutencao/preventivas", {
+    params: { ...f, aguardando_ateste: f.aguardando_ateste || undefined },
+  });
+
+/** Registra a realização da preventiva, com a evidência (arquivo) opcional. */
+export function realizarPreventiva(
+  id: number,
+  dados: { realizada_em: string; executor?: string; observacao?: string; arquivo?: File | null },
+) {
+  const corpo = new FormData();
+  corpo.append("realizada_em", dados.realizada_em);
+  if (dados.executor) corpo.append("executor", dados.executor);
+  if (dados.observacao) corpo.append("observacao", dados.observacao);
+  if (dados.arquivo) corpo.append("arquivo", dados.arquivo);
+  return api<Preventiva>(`/manutencao/preventivas/${id}/realizar`, { method: "POST", body: corpo });
+}
+
+export const atestarPreventiva = (id: number, observacao?: string) =>
+  api<Preventiva>(`/manutencao/preventivas/${id}/atestar`, {
+    method: "POST",
+    body: json({ observacao: observacao || null }),
+  });
+
+export const preventivaNaoRealizada = (id: number, motivo: string) =>
+  api<Preventiva>(`/manutencao/preventivas/${id}/nao-realizada`, { method: "POST", body: json({ motivo }) });
+
+export const reabrirPreventiva = (id: number) =>
+  api<Preventiva>(`/manutencao/preventivas/${id}/reabrir`, { method: "POST" });
+
+export async function baixarEvidenciaPreventiva(p: Preventiva): Promise<Blob> {
+  const resposta = await requisicao(`/manutencao/preventivas/${p.id}/arquivo`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: p.arquivo_mime ?? "application/octet-stream" });
+}
+
+// ---------- Documentos (planner dos documentos redigidos no app) ----------
+
+/** Filtros comuns à lista e ao quadro. prazo: com_prazo, alerta (vencidos ou vencendo) ou atrasados. */
+export type FiltrosDocumentos = {
+  escopo?: "meus" | "assinar" | "todos";
+  tipo?: TipoDocumento;
+  status?: StatusDocumento;
+  etapa?: EtapaDocumento;
+  /** 0: sem pasta */
+  pasta_id?: number;
+  prazo?: "com_prazo" | "alerta" | "atrasados";
+  busca?: string;
+};
+
+export const listarDocumentos = (params: FiltrosDocumentos & {
+  ordem?: "recentes" | "prazo"; pagina?: number;
+} = {}) => api<PaginaDocumentos>("/documentos", { params });
+export const quadroDocumentos = (params: FiltrosDocumentos = {}) =>
+  api<QuadroDocumentos>("/documentos/quadro", { params });
+export const resumoDocumentos = () => api<{ para_assinar: number; prazos: number }>("/documentos/resumo");
+export const listarAssinantes = () => api<Assinante[]>("/documentos/assinantes");
+export const obterDocumento = (id: number) => api<Documento>(`/documentos/${id}`);
+export const criarDocumento = (tipo: TipoDocumento, extra: { pasta_id?: number; prazo?: string } = {}) =>
+  api<Documento>("/documentos", { method: "POST", body: json({ tipo, ...extra }) });
+export const organizarDocumento = (id: number, dados: { pasta_id?: number | null; prazo?: string | null }) =>
+  api<Documento>(`/documentos/${id}/organizacao`, { method: "PATCH", body: json(dados) });
+export const concluirDocumento = (id: number) => api<Documento>(`/documentos/${id}/concluir`, { method: "POST" });
+export const reabrirDocumento = (id: number) => api<Documento>(`/documentos/${id}/reabrir`, { method: "POST" });
+
+// modelos de documento e pastas (o administrador do módulo cadastra)
+export const listarModelos = () => api<ModeloDocumento[]>("/documentos/modelos");
+export const criarModelo = (dados: ModeloEntrada) =>
+  api<ModeloDocumento>("/documentos/modelos", { method: "POST", body: json(dados) });
+export const atualizarModelo = (codigo: string, dados: Partial<ModeloEntrada>) =>
+  api<ModeloDocumento>(`/documentos/modelos/${codigo}`, { method: "PATCH", body: json(dados) });
+export const excluirModelo = (codigo: string) => api<void>(`/documentos/modelos/${codigo}`, { method: "DELETE" });
+/** PDF de exemplo do modelo, sem salvar nada. */
+export async function previaModelo(dados: ModeloEntrada): Promise<Blob> {
+  const resposta = await requisicao("/documentos/modelos/previa", { method: "POST", body: json(dados) });
+  return new Blob([await resposta.arrayBuffer()], { type: "application/pdf" });
+}
+export const listarPastas = () => api<PastaDocumento[]>("/documentos/pastas");
+export const criarPasta = (dados: { nome: string; descricao?: string | null; pai_id?: number | null }) =>
+  api<PastaDocumento>("/documentos/pastas", { method: "POST", body: json(dados) });
+export const atualizarPasta = (id: number, dados: {
+  nome?: string; descricao?: string | null; ativo?: boolean; pai_id?: number | null;
+}) => api<PastaDocumento>(`/documentos/pastas/${id}`, { method: "PATCH", body: json(dados) });
+export const excluirPasta = (id: number) => api<void>(`/documentos/pastas/${id}`, { method: "DELETE" });
+export const salvarDocumento = (id: number, dados: Partial<CamposDocumento>) =>
+  api<Documento>(`/documentos/${id}`, { method: "PATCH", body: json(dados) });
+export const descartarDocumento = (id: number) => api<void>(`/documentos/${id}`, { method: "DELETE" });
+export const duplicarDocumento = (id: number) => api<Documento>(`/documentos/${id}/duplicar`, { method: "POST" });
+export const emitirDocumento = (id: number) => api<Documento>(`/documentos/${id}/emitir`, { method: "POST" });
+export const assinarDocumento = (id: number, senha: string) =>
+  api<Documento>(`/documentos/${id}/assinar`, { method: "POST", body: json({ senha }) });
+/** PDF assinado no portal GOV.BR (o servidor confere o certificado e se é o mesmo documento). */
+export function enviarAssinado(id: number, arquivo: File) {
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo);
+  return api<Documento>(`/documentos/${id}/assinado`, { method: "POST", body: corpo });
+}
+export async function pdfAssinado(id: number): Promise<Blob> {
+  const resposta = await requisicao(`/documentos/${id}/pdf`, { params: { bruto: true, assinado: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: "application/pdf" });
+}
+export const cancelarDocumento = (id: number, motivo: string) =>
+  api<Documento>(`/documentos/${id}/cancelar`, { method: "POST", body: json({ motivo }) });
+/** Pede o conteúdo "bruto" (octet-stream) porque o Edge intercepta respostas application/pdf vindas do fetch. */
+export async function pdfDocumento(id: number): Promise<Blob> {
+  const resposta = await requisicao(`/documentos/${id}/pdf`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: "application/pdf" });
+}
+/** PDF do documento que gerou um ofício do Planner (para quem acompanha o ofício, mesmo sem o módulo Documentos). */
+export async function pdfDocumentoDoOficio(oficioId: number): Promise<Blob> {
+  const resposta = await requisicao(`/oficios/${oficioId}/documento/pdf`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: "application/pdf" });
+}
+export const obterTimbrado = () => api<Timbrado>("/documentos/timbrado");
+export async function imagemTimbrado(parte: "cabecalho" | "fundo"): Promise<Blob> {
+  const resposta = await requisicao(`/documentos/timbrado/${parte}`);
+  return new Blob([await resposta.arrayBuffer()], { type: resposta.headers.get("Content-Type") ?? "image/png" });
+}
+export function enviarTimbrado(parte: "cabecalho" | "fundo", arquivo: File) {
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo);
+  return api<Timbrado>(`/documentos/timbrado/${parte}`, { method: "PUT", body: corpo });
+}
+export const removerTimbrado = (parte: "cabecalho" | "fundo") =>
+  api<Timbrado>(`/documentos/timbrado/${parte}`, { method: "DELETE" });
+export const verificarDocumento = (codigo: string) =>
+  api<VerificacaoDocumento>(`/publico/verificar/${encodeURIComponent(codigo)}`);
+
+// ---------- Acervo (arquivos da instituição e controle de documentos) ----------
+
+/** pasta_id 0: sem pasta. revisao: vencidas, chegando (até N dias), alerta (as duas) ou sem_validade. */
+export type FiltrosAcervo = {
+  pasta_id?: number;
+  subpastas?: boolean;
+  busca?: string;
+  tipo?: string;
+  setor?: string;
+  situacao?: SituacaoArquivo | "TODOS";
+  revisao?: "vencidas" | "chegando" | "alerta" | "sem_validade";
+  conferir?: boolean;
+  /** Já construídos no app, a construir ou que ficam como arquivo */
+  construcao?: "construidos" | "a_construir" | "ficam";
+};
+export type CamposArquivo = {
+  titulo?: string; codigo?: string | null; tipo?: string | null; setor?: string | null; versao?: string | null;
+  emissao?: string | null; validade?: string | null; pasta_id?: number | null; observacao?: string | null;
+  conferido?: boolean;
+};
+
+export const listarAcervo = (params: FiltrosAcervo & {
+  ordem?: "titulo" | "codigo" | "recentes" | "revisao"; pagina?: number; por_pagina?: number;
+} = {}) => api<PaginaAcervo>("/documentos/acervo", { params });
+export const resumoAcervo = () => api<ResumoAcervo>("/documentos/acervo/resumo");
+export const listaMestra = () => api<LinhaListaMestra[]>("/documentos/acervo/lista-mestra");
+export async function listaMestraExcel(): Promise<Blob> {
+  const resposta = await requisicao("/documentos/acervo/lista-mestra.xlsx");
+  return new Blob([await resposta.arrayBuffer()],
+    { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+export const obterArquivoAcervo = (id: number) => api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}`);
+
+function formulario(arquivo: File, campos: Record<string, string | number | null | undefined>) {
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo);
+  for (const [k, v] of Object.entries(campos)) if (v !== null && v !== undefined && v !== "") corpo.append(k, String(v));
+  return corpo;
+}
+/** Título, código, versão e datas que ficarem vazios saem do nome e do cabeçalho do arquivo. */
+export const enviarAoAcervo = (arquivo: File, campos: Omit<CamposArquivo, "conferido"> = {}) =>
+  api<ArquivoAcervoDetalhe>("/documentos/acervo", { method: "POST", body: formulario(arquivo, campos) });
+export const alterarArquivoAcervo = (id: number, dados: CamposArquivo) =>
+  api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}`, { method: "PATCH", body: json(dados) });
+export const novaVersaoAcervo = (id: number, arquivo: File, campos: {
+  versao?: string; emissao?: string; validade?: string; observacao?: string;
+} = {}) => api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}/versao`, { method: "POST", body: formulario(arquivo, campos) });
+export const tornarObsoleto = (id: number, motivo?: string) =>
+  api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}/obsoleto`, { method: "POST", body: json({ motivo: motivo || null }) });
+export const tornarVigente = (id: number) =>
+  api<ArquivoAcervoDetalhe>(`/documentos/acervo/${id}/vigente`, { method: "POST" });
+export const excluirArquivoAcervo = (id: number) => api<void>(`/documentos/acervo/${id}`, { method: "DELETE" });
+/** Constrói o documento no app a partir do arquivo (rascunho da versão seguinte, na mesma pasta). */
+export const construirNoApp = (id: number) =>
+  api<ResultadoConstrucao>(`/documentos/acervo/${id}/construir`, { method: "POST" });
+export const mapaAcervo = () => api<LinhaMapaAcervo[]>("/documentos/acervo/mapa");
+export async function mapaAcervoExcel(): Promise<Blob> {
+  const resposta = await requisicao("/documentos/acervo/mapa.xlsx");
+  return new Blob([await resposta.arrayBuffer()],
+    { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+/** Imagem para o texto do documento: a resposta traz a linha "[imagem N]" para pôr no texto. */
+export function enviarImagemDocumento(arquivo: File) {
+  const corpo = new FormData();
+  corpo.append("arquivo", arquivo);
+  return api<{ id: number; linha: string; largura_px: number; altura_px: number }>("/documentos/imagens",
+    { method: "POST", body: corpo });
+}
+/** O arquivo ("bruto": o Edge intercepta application/pdf vindo do fetch). */
+export async function baixarArquivoAcervo(id: number, tipo = "application/octet-stream"): Promise<Blob> {
+  const resposta = await requisicao(`/documentos/acervo/${id}/arquivo`, { params: { bruto: true } });
+  return new Blob([await resposta.arrayBuffer()], { type: tipo });
+}

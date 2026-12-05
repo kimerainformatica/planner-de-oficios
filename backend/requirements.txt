@@ -9,6 +9,18 @@ PyJWT==2.15.1
 python-multipart==0.0.32
 openpyxl==3.1.5
 reportlab==5.0.1
+pyHanko==0.38.2
+pypdf==6.21.4
+# OCR dos PDFs digitalizados do acervo (o do Windows, em português, na própria máquina). Fora do Windows não instala e
+# o acervo funciona sem OCR (os digitalizados ficam sem texto, achados pelo nome, código e pasta)
+pypdfium2==5.15.2
+winrt-runtime==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==3.2.1; sys_platform == "win32"
+winrt-Windows.Globalization==3.2.1; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==3.2.1; sys_platform == "win32"
+winrt-Windows.Media.Ocr==3.2.1; sys_platform == "win32"
+winrt-Windows.Storage.Streams==3.2.1; sys_platform == "win32"
 
 # testes (API: pytest; telas: pytest tests_e2e, usa o Edge instalado)
 pytest==9.1.1

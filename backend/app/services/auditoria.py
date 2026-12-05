@@ -3,12 +3,12 @@
 As entradas são adicionadas à mesma sessão da alteração, então só existem se ela for confirmada.
 """
 
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 
 from sqlalchemy.orm import Session
 
-from app.models import Auditoria, Oficio, Usuario
+from app.models import Auditoria, ChamadoInteracao, Oficio, TipoInteracao, Usuario
 
 
 class Acao(str, Enum):
@@ -35,6 +35,27 @@ class Acao(str, Enum):
     TIPO_EXCLUIDO = "TIPO_EXCLUIDO"
     ANEXO_RESTAURADO = "ANEXO_RESTAURADO"
     ANEXO_APAGADO = "ANEXO_APAGADO"  # apagado de vez da lixeira
+    DOCUMENTO_EMITIDO = "DOCUMENTO_EMITIDO"
+    DOCUMENTO_ASSINADO = "DOCUMENTO_ASSINADO"
+    DOCUMENTO_CANCELADO = "DOCUMENTO_CANCELADO"
+    TIMBRADO_ALTERADO = "TIMBRADO_ALTERADO"
+    DOCUMENTO_ORGANIZADO = "DOCUMENTO_ORGANIZADO"  # pasta ou prazo
+    DOCUMENTO_CONCLUIDO = "DOCUMENTO_CONCLUIDO"
+    DOCUMENTO_REABERTO = "DOCUMENTO_REABERTO"
+    MODELO_DOCUMENTO_CRIADO = "MODELO_DOCUMENTO_CRIADO"
+    MODELO_DOCUMENTO_ALTERADO = "MODELO_DOCUMENTO_ALTERADO"
+    MODELO_DOCUMENTO_EXCLUIDO = "MODELO_DOCUMENTO_EXCLUIDO"
+    PASTA_DOCUMENTO_CRIADA = "PASTA_DOCUMENTO_CRIADA"
+    PASTA_DOCUMENTO_ALTERADA = "PASTA_DOCUMENTO_ALTERADA"
+    PASTA_DOCUMENTO_EXCLUIDA = "PASTA_DOCUMENTO_EXCLUIDA"
+    ACERVO_ENVIADO = "ACERVO_ENVIADO"  # arquivo novo no acervo
+    ACERVO_ALTERADO = "ACERVO_ALTERADO"  # ficha (título, código, versão, datas, pasta…)
+    ACERVO_NOVA_VERSAO = "ACERVO_NOVA_VERSAO"
+    ACERVO_SITUACAO = "ACERVO_SITUACAO"  # tornado obsoleto ou vigente de novo
+    ACERVO_EXCLUIDO = "ACERVO_EXCLUIDO"
+    ACERVO_IMPORTADO = "ACERVO_IMPORTADO"  # importação de uma pasta inteira (scripts/importar_acervo.py)
+    ACERVO_CONSTRUIDO = "ACERVO_CONSTRUIDO"  # o arquivo virou um documento do app (rascunho)
+    IMAGEM_DOCUMENTO_ENVIADA = "IMAGEM_DOCUMENTO_ENVIADA"  # figura para o texto de um documento
 
 
 NOME_CAMPO = {
@@ -51,8 +72,13 @@ NOME_CAMPO = {
     "nome": "nome",
     "login": "login",
     "perfil": "perfil",
+    "master": "acesso total (master)",
+    "modulos": "acesso aos módulos",
     "ativo": "situação",
     "senha": "senha",
+    "cpf": "CPF",
+    "cargo": "cargo",
+    "matricula": "matrícula",
     "nome_curto": "nome curto",
     "exige_entrega": "exige entrega",
     "ordem": "ordem",
@@ -107,3 +133,17 @@ def registrar(
             detalhes=detalhes or None,
         )
     )
+    if oficio is not None and acao != Acao.OFICIO_CRIADO:
+        espelhar_no_chamado(db, oficio, usuario, descricao)
+
+
+def espelhar_no_chamado(db: Session, oficio: Oficio, usuario: Usuario, descricao: str) -> None:
+    """Ofício de solicitação de peças/equipamentos: o que acontece com ele no Planner (documentos, resposta,
+    entrega, correções, exclusão) aparece também na linha do tempo do chamado das Manutenções Integradas."""
+    chamado = oficio.chamado if oficio.chamado_id else None
+    if chamado is None:
+        return
+    agora = datetime.now().replace(microsecond=0)
+    db.add(ChamadoInteracao(chamado=chamado, autor=usuario, tipo=TipoInteracao.OFICIO, criado_em=agora,
+                            texto=f"Planner de Ofícios · {descricao}"))
+    chamado.atualizado_em = agora

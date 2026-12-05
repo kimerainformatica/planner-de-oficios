@@ -1,9 +1,11 @@
-from datetime import date, datetime
+﻿from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models import Destinatario, NivelAlerta, Perfil, StatusOficio, StatusSolicitacao, TipoAnexo
+from app.models import Destinatario, Modulo, NivelAlerta, Perfil, StatusOficio, StatusSolicitacao, TipoAnexo
+from app.services import cargos
+from app.services.assinatura_govbr import cpf_valido, mascarar_cpf
 
 
 class Esquema(BaseModel):
@@ -13,27 +15,121 @@ class Esquema(BaseModel):
 # ---------- Usuários / autenticação ----------
 
 
+class AcessoModulo(Esquema):
+    """Papel do usuário em um módulo: ADMIN ou CLIENTE e, nas Manutenções Integradas, também TECNICO (com a empresa).
+    Na saída o MASTER aparece como MASTER em todos os módulos."""
+
+    modulo: Modulo
+    perfil: Perfil
+    empresa_id: int | None = None  # obrigatório para TECNICO
+    empresa_nome: str | None = None  # só na saída
+
+
 class UsuarioOut(Esquema):
     id: int
     nome: str
     login: str
-    perfil: Perfil
+    perfil: Perfil  # global: MASTER ou CLIENTE (o papel em cada módulo está em `modulos`)
     ativo: bool
+    cargo: str | None = None  # código do cargo da unidade (GET /api/usuarios/cargos)
+    cargo_rotulo: str | None = None  # o nome do cargo: lista, menu e bloco de assinatura dos documentos
+    matricula: str | None = None
+    cpf_mascarado: str | None = None  # o CPF nunca sai inteiro da API
+    modulos: list[AcessoModulo] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _modulos_efetivos(cls, v):
+        # Lê do modelo: o MASTER enxerga todos os módulos
+        if hasattr(v, "modulos_efetivos"):
+            return {
+                "id": v.id, "nome": v.nome, "login": v.login, "perfil": v.perfil, "ativo": v.ativo,
+                "cargo": v.cargo, "cargo_rotulo": v.cargo_rotulo, "matricula": v.matricula, "cpf_mascarado": mascarar_cpf(v.cpf),
+                "modulos": [
+                    {"modulo": a.modulo, "perfil": a.perfil, "empresa_id": a.empresa_id,
+                     "empresa_nome": a.empresa.nome if a.empresa else None}
+                    for a in v.modulos_efetivos
+                ],
+            }
+        return v
+
+
+def _validar_cpf(cpf: str | None) -> str | None:
+    if not cpf:
+        return cpf  # None não muda; texto vazio apaga
+    digitos = "".join(c for c in cpf if c not in ".-/ ")
+    if not cpf_valido(digitos):
+        raise ValueError("CPF inválido")
+    return digitos
+
+
+def _validar_cargo(valor: str | None) -> str | None:
+    return cargos.validar(valor)  # vazio ou null apaga; fora da lista: "Cargo inválido"
+
+
+class CargoOut(Esquema):
+    valor: str  # o código gravado no usuário (não muda nunca)
+    rotulo: str  # o nome mostrado
+    grupo: str  # só organiza o campo de seleção
+
+
+def _validar_acessos(modulos: list[AcessoModulo] | None) -> list[AcessoModulo] | None:
+    if modulos is None:
+        return None
+    if any(a.perfil == Perfil.MASTER for a in modulos):
+        raise ValueError("O perfil de um módulo é ADMIN, CLIENTE ou TECNICO (MASTER é global)")
+    if len({a.modulo for a in modulos}) != len(modulos):
+        raise ValueError("Módulo repetido")
+    for a in modulos:
+        if a.perfil == Perfil.TECNICO:
+            if a.modulo != Modulo.MANUTENCAO:
+                raise ValueError("O perfil técnico só existe no módulo Manutenções Integradas")
+            if a.empresa_id is None:
+                raise ValueError("Informe a empresa do técnico")
+        elif a.empresa_id is not None:
+            raise ValueError("Só o técnico é vinculado a uma empresa")
+    return modulos
 
 
 class UsuarioCriar(Esquema):
     nome: str = Field(min_length=1, max_length=120)
     login: str = Field(min_length=3, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
     senha: str = Field(min_length=8, max_length=128)
-    perfil: Perfil = Perfil.CLIENTE
+    master: bool = False  # acesso total a todos os módulos (só o MASTER concede)
+    cargo: str | None = Field(default=None, description="Código do cargo (GET /api/usuarios/cargos); vazio: sem cargo")
+    matricula: str | None = Field(default=None, max_length=30)
+    cpf: str | None = Field(default=None, max_length=20, description="Confere quem assinou pelo GOV.BR")
+    modulos: list[AcessoModulo] = []  # módulos habilitados e o papel em cada um
+
+    validar_cargo = field_validator("cargo")(_validar_cargo)
+    validar_cpf = field_validator("cpf")(_validar_cpf)
+    validar_modulos = field_validator("modulos")(_validar_acessos)
 
 
 class UsuarioAtualizar(Esquema):
     nome: str | None = Field(default=None, min_length=1, max_length=120)
     login: str | None = Field(default=None, min_length=3, max_length=60, pattern=r"^[A-Za-z0-9._-]+$")
     senha: str | None = Field(default=None, min_length=8, max_length=128)
-    perfil: Perfil | None = None
+    master: bool | None = None
+    cargo: str | None = Field(default=None, description="Código do cargo; vazio ou null apaga; ausente mantém")
+    matricula: str | None = Field(default=None, max_length=30, description="Texto vazio apaga")
+    cpf: str | None = Field(default=None, max_length=20, description="Texto vazio apaga")
+    # Se vier, define o acesso nos módulos informados e remove o dos módulos que o editor administra e
+    # que não vieram na lista. Os módulos que o editor não administra nunca são tocados.
+    modulos: list[AcessoModulo] | None = None
     ativo: bool | None = None
+
+    validar_cargo = field_validator("cargo")(_validar_cargo)
+    validar_cpf = field_validator("cpf")(_validar_cpf)
+    validar_modulos = field_validator("modulos")(_validar_acessos)
+
+
+class ModuloDisponivel(Esquema):
+    modulo: Modulo
+    nome: str
+    descricao: str
+    rota: str
+    perfil: Perfil  # o papel de quem pergunta neste módulo
 
 
 class Token(Esquema):
@@ -175,9 +271,18 @@ class DonoOut(Esquema):
     nome: str
 
 
+class ChamadoRef(Esquema):
+    """Chamado das Manutenções Integradas ligado ao ofício (solicitação feita pelo chamado ou ofício vinculado depois)."""
+
+    id: int
+    codigo: str
+    titulo: str
+
+
 class OficioOut(Esquema):
     id: int
     dono: DonoOut
+    chamado: ChamadoRef | None = None
     numero: str
     data_oficio: date
     tipo: str | None
@@ -191,9 +296,9 @@ class OficioOut(Esquema):
     observacao: str | None
     criado_em: datetime
     atualizado_em: datetime
-    dias_uteis_decorridos: int = Field(description="Da etapa atual: aguardando resposta/entrega, ou até a resposta")
-    dias_resposta: int | None = Field(default=None, description="Dias úteis do início do prazo até a resposta")
-    dias_entrega: int | None = Field(default=None, description="Dias úteis da resposta até a entrega (recebidos)")
+    dias_decorridos: int = Field(description="Da etapa atual: aguardando resposta/entrega, ou até a resposta")
+    dias_resposta: int | None = Field(default=None, description="Dias corridos do início do prazo até a resposta")
+    dias_entrega: int | None = Field(default=None, description="Dias corridos da resposta até a entrega (recebidos)")
     nivel_alerta: NivelAlerta | None
     anexos: list[AnexoOut]
 
@@ -222,6 +327,7 @@ class SolicitacaoDecidir(Esquema):
 class OficioDetalhe(OficioOut):
     historico: list[HistoricoOut]
     exclusao_pendente: SolicitacaoOut | None = None
+    documento_id: int | None = None  # ofício redigido e emitido no app (Documentos)
 
 
 class AuditoriaOut(Esquema):
@@ -305,9 +411,9 @@ class Indicadores(Esquema):
     taxa_confirmacao: float | None = Field(
         description="Respostas confirmadas (inclusive as que aguardam ou já tiveram recebimento) ÷ respondidos"
     )
-    tempo_medio_resposta: float | None = Field(description="Média de dias úteis até a resposta")
+    tempo_medio_resposta: float | None = Field(description="Média de dias corridos até a resposta")
     respondidos_no_prazo: float | None = Field(description="Fração respondida antes do nível de atenção")
-    tempo_medio_entrega: float | None = Field(description="Média de dias úteis da resposta até o recebimento")
+    tempo_medio_entrega: float | None = Field(description="Média de dias corridos da resposta até o recebimento")
     entregues_no_prazo: float | None = Field(description="Fração entregue antes do nível de atenção (desde a resposta)")
     concluidos: int = Field(description="Encerrados com sucesso: recebidos + confirmados sem etapa de entrega")
 
@@ -335,7 +441,7 @@ class Mes(Esquema):
 
 
 class Prazos(Esquema):
-    """Dias úteis em que o ofício pendente entra em atenção e fica crítico (configuração do servidor)."""
+    """Dias corridos em que o ofício pendente entra em atenção e fica crítico (configuração do servidor)."""
 
     dias_atencao: int
     dias_critico: int

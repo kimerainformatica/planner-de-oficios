@@ -31,7 +31,7 @@ npm run typecheck                           # TypeScript
 
 | Suíte | Onde | O que cobre | Banco |
 |---|---|---|---|
-| API (62 testes) | `backend/tests/` | Prazos e feriados, transições de status, entrega, correções, perfis, exclusões, auditoria, anexos e lixeira, verificação, tipos, bloqueio de login, sessões, painel e exportação | SQLite em memória |
+| API (147 testes) | `backend/tests/` | Prazos, transições de status, entrega, correções, perfis e módulos, exclusões, auditoria, anexos e lixeira, verificação, tipos, bloqueio de login, sessões, painel e exportação; Manutenções Integradas (chamados, diagnóstico, preventivas) e Documentos (modelos, emissão, assinatura, verificação, pastas, prazos e quadro) | SQLite em memória |
 | Telas (9 fluxos) | `backend/tests_e2e/` | Login e tema; abas do painel; cadastro com sugestão de setor, resposta e entrega; lixeira; verificação; tipos; bloqueio de login; troca de senha encerrando a sessão; celular sem rolagem lateral | SQLite temporário, com o sistema real rodando numa porta livre |
 
 - Os testes de tela usam o **Microsoft Edge** instalado (`channel="msedge"`), sem baixar navegadores. Use
@@ -63,7 +63,8 @@ Cuidados no MySQL:
 - **Auditoria:** toda alteração passa por `services/auditoria.registrar`, com o antes e o depois. Ação nova = item no
   enum `Acao` e nome dos campos em `NOME_CAMPO` (back-end), mais o rótulo em `ROTULO_ACAO`, em `utils/formato.ts`
   (front-end).
-- **Datas:** dias úteis sempre por `services/prazos.py`. Nunca conte dias corridos para o prazo.
+- **Datas:** os prazos dos ofícios são em dias corridos, sempre por `services/prazos.py` (`Calendario`). Os dos
+  chamados são em horas corridas, por `services/manutencao.py` (`prazo_do_chamado`, `horas_entre`).
 - **Painel:** tela, Excel e PDF usam a mesma rotina (`services/analise.py`). Indicador novo entra lá, uma vez só.
 - **Visual:**
   - use as variáveis de `styles/base.css` (`--primaria`, `--superficie`, `--texto-suave`…) e não cores soltas, para

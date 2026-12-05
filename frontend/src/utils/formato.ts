@@ -49,8 +49,8 @@ export function tamanho(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function diasUteis(n: number): string {
-  return `${n} ${n === 1 ? "dia útil" : "dias úteis"}`;
+export function diasCorridos(n: number): string {
+  return `${n} ${n === 1 ? "dia" : "dias"}`;
 }
 
 // A ordem aqui é a ordem dos filtros: segue o caminho do ofício
@@ -68,10 +68,11 @@ export const ROTULO_ALERTA: Record<NivelAlerta, string> = {
   CRITICO: "Crítico",
 };
 
-export const ROTULO_PERFIL: Record<"MASTER" | "ADMIN" | "CLIENTE", string> = {
+export const ROTULO_PERFIL: Record<"MASTER" | "ADMIN" | "CLIENTE" | "TECNICO", string> = {
   MASTER: "Master",
   ADMIN: "Administrador",
   CLIENTE: "Cliente",
+  TECNICO: "Técnico",
 };
 
 export const ROTULO_ACAO: Record<string, string> = {
@@ -93,4 +94,25 @@ export const ROTULO_ACAO: Record<string, string> = {
   USUARIO_ALTERADO: "Usuário alterado",
   FERIADO_CRIADO: "Feriado cadastrado",
   FERIADO_EXCLUIDO: "Feriado removido",
+  DOCUMENTO_EMITIDO: "Documento emitido",
+  DOCUMENTO_ASSINADO: "Documento assinado",
+  DOCUMENTO_CANCELADO: "Documento cancelado",
+  TIMBRADO_ALTERADO: "Timbrado alterado",
+  DOCUMENTO_ORGANIZADO: "Documento organizado (pasta ou prazo)",
+  DOCUMENTO_CONCLUIDO: "Documento concluído",
+  DOCUMENTO_REABERTO: "Documento reaberto",
+  MODELO_DOCUMENTO_CRIADO: "Modelo de documento cadastrado",
+  MODELO_DOCUMENTO_ALTERADO: "Modelo de documento alterado",
+  MODELO_DOCUMENTO_EXCLUIDO: "Modelo de documento apagado",
+  PASTA_DOCUMENTO_CRIADA: "Pasta de documentos criada",
+  PASTA_DOCUMENTO_ALTERADA: "Pasta de documentos alterada",
+  PASTA_DOCUMENTO_EXCLUIDA: "Pasta de documentos apagada",
+  ACERVO_ENVIADO: "Arquivo enviado ao acervo",
+  ACERVO_ALTERADO: "Ficha do acervo alterada",
+  ACERVO_NOVA_VERSAO: "Versão nova no acervo",
+  ACERVO_SITUACAO: "Situação no acervo alterada",
+  ACERVO_EXCLUIDO: "Arquivo apagado do acervo",
+  ACERVO_IMPORTADO: "Pasta importada para o acervo",
+  ACERVO_CONSTRUIDO: "Documento construído a partir do acervo",
+  IMAGEM_DOCUMENTO_ENVIADA: "Imagem enviada para um documento",
 };

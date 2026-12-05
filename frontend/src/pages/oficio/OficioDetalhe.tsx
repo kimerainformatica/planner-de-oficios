@@ -1,6 +1,6 @@
 // Tela de um ofício: cabeçalho com ações, prazo, dados, documentos, histórico e auditoria.
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, FileSignature } from "lucide-react";
 import { IconeEditar, IconeLixo, IconeRecebimento, IconeResposta, IconeRestaurar } from "../../components/Icones";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -8,8 +8,9 @@ import * as ep from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthContext";
 import { AlertaBadge, Carregando, ErroBox, StatusBadge } from "../../components/ui";
 import { ModalDecisao } from "../Exclusoes";
-import { data, dataHora, destinatarioTexto, diasUteis } from "../../utils/formato";
+import { data, dataHora, destinatarioTexto, diasCorridos } from "../../utils/formato";
 import { useTipos } from "../../utils/tipos";
+import { abrirEmNovaAba } from "../documentos/comum";
 import { ConteudoEvidencia, LixeiraDoOficio, SlotAnexo } from "./Anexos";
 import { BlocoDados, Dado, DataComDias, BarraPrazo } from "./Dados";
 import { LinhaDoTempo, RegistroAlteracoes } from "./Historico";
@@ -20,7 +21,7 @@ import { type Correcoes, type ModalAberto, ativo, ehResposta, recebimentoAtual, 
 
 export function OficioDetalhe() {
   const id = Number(useParams().id);
-  const { ehAdmin } = useAuth();
+  const { ehAdmin, modulos } = useAuth();
   const navegar = useNavigate();
   const [modal, setModal] = useState<ModalAberto>(null);
   const consulta = useQuery({ queryKey: ["oficio", id], queryFn: () => ep.buscarOficio(id) });
@@ -67,6 +68,7 @@ export function OficioDetalhe() {
           </div>
         </div>
         <div className="grupo acoes-topo">
+          {o.documento_id && <BotaoDocumentoGerado oficioId={o.id} documentoId={o.documento_id} />}
           {o.status === "PENDENTE_RESPOSTA" && (
             <button className="btn btn-primario" onClick={() => setModal("resposta")}>
               <IconeResposta /> Registrar resposta
@@ -107,7 +109,7 @@ export function OficioDetalhe() {
       )}
 
       {pendente && prazos.data && (
-        <BarraPrazo dias={o.dias_uteis_decorridos} reaberto={reaberto} prazos={prazos.data}
+        <BarraPrazo dias={o.dias_decorridos} reaberto={reaberto} prazos={prazos.data}
           etapa={o.status === "PENDENTE_RECEBIMENTO" ? "recebimento" : "resposta"} />
       )}
 
@@ -120,6 +122,12 @@ export function OficioDetalhe() {
             {destinatarioTexto(o) && <Dado rotulo="Destinatário" valor={destinatarioTexto(o)} />}
             {o.protocolo && <Dado rotulo="Protocolo" valor={o.protocolo} />}
             {ehAdmin && <Dado rotulo="Cliente" valor={o.dono.nome} />}
+            {o.chamado && (
+              <Dado rotulo="Chamado (Manutenções Integradas)"
+                valor={modulos.includes("MANUTENCAO")
+                  ? <Link to={`/manutencao/chamados/${o.chamado.id}`} className="link-forte">{o.chamado.codigo} · {o.chamado.titulo}</Link>
+                  : `${o.chamado.codigo} · ${o.chamado.titulo}`} />
+            )}
           </BlocoDados>
           <BlocoDados titulo="Resposta" etapa={o.status === "PENDENTE_RESPOSTA" ? "atual" : "feita"}
             ultimo={!(itens || o.data_recebimento)}>
@@ -128,7 +136,7 @@ export function OficioDetalhe() {
               valor={data(o.inicio_prazo)}
             />
             {o.status === "PENDENTE_RESPOSTA" ? (
-              <Dado rotulo="Aguardando resposta há" valor={diasUteis(o.dias_uteis_decorridos)} />
+              <Dado rotulo="Aguardando resposta há" valor={diasCorridos(o.dias_decorridos)} />
             ) : (
               o.data_resposta && (
                 <Dado rotulo={o.status === "NAO_CONFIRMADO" ? "Respondido (não confirmado) em" : "Respondido em"}
@@ -142,7 +150,7 @@ export function OficioDetalhe() {
               {o.data_recebimento ? (
                 <Dado rotulo="Entregue em" valor={<DataComDias iso={o.data_recebimento} dias={o.dias_entrega} />} />
               ) : o.status === "PENDENTE_RECEBIMENTO" ? (
-                <Dado rotulo="Aguardando entrega há" valor={diasUteis(o.dias_uteis_decorridos)} />
+                <Dado rotulo="Aguardando entrega há" valor={diasCorridos(o.dias_decorridos)} />
               ) : (
                 <p className="texto-suave">
                   {o.status === "NAO_CONFIRMADO"
@@ -233,5 +241,24 @@ export function OficioDetalhe() {
           aoConcluir={() => modal === "aprovar" && navegar("/oficios")} />
       )}
     </>
+  );
+}
+
+/** Ofício redigido no módulo Documentos: quem tem o módulo abre o documento; os outros abrem o PDF. */
+function BotaoDocumentoGerado({ oficioId, documentoId }: { oficioId: number; documentoId: number }) {
+  const { modulos } = useAuth();
+  const [erro, setErro] = useState<string | null>(null);
+  if (modulos.includes("DOCUMENTOS")) {
+    return (
+      <Link className="btn btn-secundario" to={`/documentos/${documentoId}`}>
+        <FileSignature size={18} /> Documento gerado
+      </Link>
+    );
+  }
+  return (
+    <button className="btn btn-secundario" title={erro ?? "PDF do ofício redigido no módulo Documentos"}
+      onClick={() => abrirEmNovaAba(() => ep.pdfDocumentoDoOficio(oficioId)).catch((e: Error) => setErro(e.message))}>
+      <FileSignature size={18} /> PDF do documento
+    </button>
   );
 }

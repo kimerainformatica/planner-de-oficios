@@ -36,14 +36,14 @@ flowchart LR
 | `schemas.py` | Entrada e saída da API (Pydantic v2) |
 | `seguranca.py` | Hash de senha (PBKDF2-SHA256, 600 mil iterações) e JWT (HS256) |
 | `deps.py` | Dependências: sessão do banco, usuário atual (valida o token e a `sessao_versao`), exigência de admin ou master |
-| `routers/` | Uma rota por assunto: `auth`, `usuarios`, `oficios`, `anexos`, `lixeira` (com a verificação), `tipos`, `dashboard`, `feriados`, `exclusoes`, `auditoria` |
+| `routers/` | Uma rota por assunto: `auth`, `usuarios`, `oficios`, `anexos`, `lixeira` (com a verificação), `tipos`, `dashboard`, `feriados`, `exclusoes`, `auditoria`, `manutencao`, `preventivas`, `documentos_modelos` (modelos e pastas), `documentos` (com a verificação pública em `/api/publico`) |
 | `services/` | Regras de negócio, sem HTTP (veja abaixo) |
 
 ### Serviços
 
 | Serviço | Responsabilidade |
 |---|---|
-| `prazos.py` | Dias úteis entre datas (sem fins de semana e feriados), nível de alerta e feriados nacionais (inclui a Páscoa móvel) |
+| `prazos.py` | Dias corridos entre datas, data limite de cada nível de alerta, classificação e feriados nacionais (inclui a Páscoa móvel) |
 | `oficios.py` | Transições de status, etapa de recebimento, reabertura, correções, desfazer e ajuste quando o tipo muda |
 | `tipos.py` | Tipos iniciais, validação do tipo de um ofício e `exige_recebimento` |
 | `armazenamento.py` | Gravação dos arquivos (nome aleatório, hash, limite de tamanho e extensões) e envio para a lixeira |
@@ -53,11 +53,48 @@ flowchart LR
 | `exportacao.py` | Gera o Excel (openpyxl, com gráficos nativos) e o PDF (ReportLab) |
 | `exclusoes.py` | Exclusão de ofício com remoção dos arquivos, inclusive os da lixeira |
 | `auditoria.py` | Registro de atividades (ação, descrição, antes → depois) e os nomes legíveis das ações |
+| `modulos.py` | Catálogo dos módulos e quem administra o quê |
+| `manutencao.py` | Helpdesk: papéis (operacional, técnico, admin), visibilidade por empresa, transições do chamado e situação do prazo |
+| `relatorio_tecnico.py` | PDF do relatório técnico (ReportLab) |
+| `preventivas.py` | Datas dos planos de preventiva, situação de cada uma e avisos internos |
+| `documentos.py` | Documentos: numeração (continua a do Planner no ofício), hash do conteúdo, código de verificação, permissões, etapas e prazos, e o PDF no modelo da unidade (ReportLab, com timbrado, Arial/Times New Roman e QR code), montado pela estrutura do modelo (externo, interno ou simples) |
+| `modelos_documento.py` | Modelos de documento: o ofício e o memorando da instalação, o formato copiado para o documento na emissão e a validação ao criar |
+| `acervo.py` | Acervo: ficha lida do nome e do cabeçalho, texto para a busca (pypdf, docx, xlsx e OCR), versões, lista mestra e a entrada do documento controlado emitido |
+| `ocr.py` | OCR do Windows em português (pywinrt + pypdfium2), opcional: preto e branco (Otsu) e leitura linha a linha |
+| `construcao.py` | Lê Word, Excel, PDF e digitalizado e monta o texto do documento controlado (seções, tabelas, figuras, capa e histórico); classifica cada arquivo (documento, formulário ou arquivo) e cria o rascunho |
+| `cargos.py` | Cargos da unidade (código, nome e grupo), o catálogo de especialidades dos dentistas e a conversão do cargo antigo escrito à mão |
+| `assinatura_govbr.py` | Confere os PDFs assinados no GOV.BR (pyHanko): mesmo documento, assinatura íntegra e certificado da cadeia em `backend/certificados/`, sem internet |
+
+## Módulos
+
+A plataforma é uma base de módulos: **Planner de Ofícios** (`OFICIOS`) e **Manutenções Integradas** (`MANUTENCAO`).
+
+- **Acesso:** `usuario_modulos` guarda o papel (`ADMIN` ou `CLIENTE`) de cada usuário em cada módulo. `usuarios.perfil` é
+  global: `MASTER` (acesso total) ou `CLIENTE`. `Usuario.perfil_no(modulo)`, `tem_acesso(modulo)` e `eh_admin_no(modulo)`
+  (em `models.py`) respondem a todas as perguntas de permissão. Elas leem o banco a cada requisição, então uma mudança
+  de acesso vale na hora.
+- **Rotas de um módulo:** o `APIRouter` do módulo declara `dependencies=[Depends(exige_acesso_ao(Modulo.X))]`
+  (`deps.py`). Para algo só dos administradores do módulo, use `exige_admin_do(Modulo.X)`. O Planner usa
+  `ACESSO_OFICIOS`, e `AdminDep`/`eh_admin` significam "administrador do Planner".
+- **Gestão de usuários:** `routers/usuarios.py` (regras no cabeçalho do arquivo). `GestorDep` = master ou admin de algum módulo.
+- **Catálogo:** `services/modulos.py` (nome, descrição e rota de cada módulo) e `GET /api/modulos`.
+- **Front-end:** depois do login, `/modulos` mostra o que o usuário pode abrir (com um só módulo, entra direto).
+  O Planner mantém os endereços de sempre (`/`, `/oficios`…); a Manutenção fica em `/manutencao` (`LayoutManutencao`,
+  `pages/manutencao/`). `/usuarios` fica fora dos módulos (`LayoutPortal`).
+
+### Criar um módulo novo
+
+1. Acrescente o valor em `Modulo` (`models.py`) e uma migração que amplie o enum `modulo` do banco.
+2. Registre nome, descrição e rota em `CATALOGO` (`services/modulos.py`).
+3. Crie o router com `exige_acesso_ao(Modulo.X)` e registre em `main.py`.
+4. No front-end: `Modulo` (`types.ts`), `MODULOS` (`utils/modulos.ts`), um layout, as rotas em `App.tsx` dentro de
+   `<ComAcesso modulo="X" />` e um ícone em `pages/Modulos.tsx`.
 
 ## Modelo de dados
 
 ```mermaid
 erDiagram
+    usuarios ||--o{ usuario_modulos : "acessa módulos"
     usuarios ||--o{ oficios : "é dono"
     tipos_oficio ||--o{ oficios : classifica
     oficios ||--o{ historico_status : "tem eventos"
@@ -72,9 +109,15 @@ erDiagram
         int id PK
         string login UK
         string senha_hash
-        enum perfil "CLIENTE | ADMIN | MASTER"
+        enum perfil "MASTER (global) | CLIENTE (comum)"
         bool ativo
         int sessao_versao "vai no JWT"
+    }
+    usuario_modulos {
+        int id PK
+        int usuario_id FK
+        enum modulo "OFICIOS | MANUTENCAO"
+        enum perfil "ADMIN | CLIENTE"
     }
     tipos_oficio {
         string codigo PK
@@ -144,7 +187,7 @@ erDiagram
 Decisões importantes:
 
 - **O alerta não fica gravado:** é calculado na hora a partir de `inicio_prazo` (ou `data_resposta`, na etapa de
-  entrega) e dos feriados. Assim, mudar um feriado ou os limites vale na hora para todos os ofícios.
+  entrega). Assim, mudar os limites vale na hora para todos os ofícios.
 - **Unicidade por dono:** `(dono_id, numero, ano)` e `(dono_id, protocolo)`. Clientes diferentes podem repetir
   números.
 - **Um anexo por vaga:** `(oficio_id, tipo, ciclo)` é único. Documento do ofício e de referência usam `ciclo = 0`.
@@ -170,6 +213,18 @@ Decisões importantes:
 | 0008 | Lixeira de anexos |
 | 0009 | Tipos cadastráveis (tabela `tipos_oficio`) |
 | 0010 | `sessao_versao` (trocar a senha encerra as sessões) |
+| 0011 | Módulos: tabela `usuario_modulos`. Quem já existia vira cliente/administrador do Planner de Ofícios |
+| 0012 | Helpdesk das Manutenções Integradas: `empresas_manutencao` (MSI, REALIZA PREDIAL, REALIZA CLIMATIZAÇÃO), perfil `TECNICO` com `usuario_modulos.empresa_id`, `chamados`, `chamado_interacoes` e `relatorios_tecnicos` |
+| 0013 | Tempo de solução do chamado (`solucao_horas_uteis`, `solucao_horas_corridas`) e `oficios.chamado_id` (solicitação de peças/equipamentos) |
+| 0014 | Regra: todo operacional da Manutenção (cliente/admin) recebe acesso de cliente ao Planner, se não tinha |
+| 0015 | Manutenção preventiva: `planos_preventiva` (periodicidade por empresa) e `preventivas` (datas, realização, ateste) |
+| 0016 | Prazos corridos: refaz `chamados.prazo_em`, tira `solucao_horas_uteis`, cria `chamado_interacoes.ocorrido_em` e o tipo `CORRECAO` |
+| 0017 | Documentos: `documentos` (ofícios e memorandos redigidos no app) e `documento_assinaturas`; `usuarios.cargo` e `usuarios.matricula` |
+| 0018 | Módulo `DOCUMENTOS` (acesso próprio) e `documentos.registrar_no_planner` (integração com o Planner) |
+| 0019 | Assinatura GOV.BR: `documentos.forma_assinatura` e arquivos guardados, dados do certificado em `documento_assinaturas` e `usuarios.cpf` |
+| 0020 | Planner de documentos: `modelos_documento` e `pastas_documento`; `documentos.tipo` passa a ser o código do modelo; `formato`, `pasta_id`, `prazo`, `concluido_em` e `concluido_por_id` |
+| 0021 | Acervo: `acervo_arquivos` (com `ocr`) e `documentos_imagens`; `modelos_documento.capa`; `documentos.acervo_origem_id` e o corpo em `MEDIUMTEXT` |
+| 0022 | Cargos: `usuarios.cargo` passa a ser o código do cargo (40 caracteres); o texto antigo é convertido |
 
 ## Segurança
 
@@ -195,7 +250,7 @@ Decisões importantes:
 | `pages/` | Uma tela por rota: Login, Painel, Ofícios, Novo ofício, Pedidos de exclusão, Atividades, Usuários, Feriados, Tipos de ofício, Arquivos |
 | `pages/oficio/` | A tela do ofício, dividida em dados, anexos, histórico e janelas (resposta, correção, edição e exclusão) |
 | `styles/` | CSS por assunto: `base` (cores e tipografia), `icones`, `layout`, `componentes`, `oficio`, `painel`, `admin`, `login` |
-| `utils/` | Formatação (datas, dias úteis, rótulos), tema, tipos de ofício e download |
+| `utils/` | Formatação (datas, dias, rótulos), tema, tipos de ofício e download |
 
 - **Dados:** TanStack Query, com cache, revalidação ao voltar para a aba e invalidação após cada alteração.
 - **Rotas:** React Router. Os filtros do painel e da lista ficam no endereço, então podem ser compartilhados.

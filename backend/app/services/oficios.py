@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.models import (
-    PERFIS_ADMIN,
     HistoricoStatus,
+    Modulo,
     NivelAlerta,
     Oficio,
     SolicitacaoExclusao,
@@ -17,7 +17,7 @@ from app.models import (
 )
 from app.schemas import FiltrosConsulta, HistoricoOut, OficioDetalhe, OficioOut
 from app.services.exclusoes import montar_solicitacao
-from app.services.prazos import CalendarioUtil, classificar
+from app.services.prazos import Calendario, classificar
 from app.services.tipos import exige_recebimento
 
 P = StatusOficio.PENDENTE_RESPOSTA
@@ -39,7 +39,7 @@ TRANSICOES: dict[StatusOficio, set[StatusOficio]] = {
 
 def escopo(usuario: Usuario) -> ColumnElement[bool]:
     """Admin e master veem todos os ofícios; cliente vê só os seus."""
-    return true() if usuario.perfil in PERFIS_ADMIN else Oficio.dono_id == usuario.id
+    return true() if usuario.eh_admin_no(Modulo.OFICIOS) else Oficio.dono_id == usuario.id
 
 
 def buscar_oficio(db: Session, oficio_id: int, usuario: Usuario, detalhe: bool = False) -> Oficio:
@@ -103,7 +103,7 @@ class Limites:
     critico: date
 
     @classmethod
-    def calcular(cls, calendario: CalendarioUtil, hoje: date, settings: Settings) -> "Limites":
+    def calcular(cls, calendario: Calendario, hoje: date, settings: Settings) -> "Limites":
         return cls(
             atencao=calendario.data_limite(settings.dias_atencao, hoje),
             critico=calendario.data_limite(settings.dias_critico, hoje),
@@ -124,7 +124,7 @@ class Limites:
 
 
 def montar_oficio(
-    oficio: Oficio, calendario: CalendarioUtil, hoje: date, settings: Settings, detalhe: bool = False
+    oficio: Oficio, calendario: Calendario, hoje: date, settings: Settings, detalhe: bool = False
 ) -> OficioOut:
     dias, nivel = classificar(
         oficio.status,
@@ -139,11 +139,11 @@ def montar_oficio(
     recebido = oficio.data_recebimento is not None and oficio.status == StatusOficio.RECEBIDO
     dados = {
         **{campo: getattr(oficio, campo) for campo in OficioOut.model_fields if hasattr(oficio, campo)},
-        "dias_uteis_decorridos": dias,
+        "dias_decorridos": dias,
         "nivel_alerta": nivel,
-        "dias_resposta": calendario.dias_uteis_decorridos(oficio.inicio_prazo, oficio.data_resposta)
+        "dias_resposta": calendario.dias_decorridos(oficio.inicio_prazo, oficio.data_resposta)
         if respondido else None,
-        "dias_entrega": calendario.dias_uteis_decorridos(oficio.data_resposta, oficio.data_recebimento)
+        "dias_entrega": calendario.dias_decorridos(oficio.data_resposta, oficio.data_recebimento)
         if recebido else None,
     }
     if not detalhe:
@@ -157,6 +157,8 @@ def montar_oficio(
     ]  # a evidência de cada resposta vem junto (relationship HistoricoStatus.evidencia)
     if oficio.exclusao_pendente is not None:
         dados["exclusao_pendente"] = montar_solicitacao(oficio.exclusao_pendente)
+    if oficio.documento_gerado is not None:
+        dados["documento_id"] = oficio.documento_gerado.id
     return OficioDetalhe.model_validate(dados)
 
 
@@ -197,6 +199,32 @@ def registrar_historico(
     )
     db.add(evento)
     return evento
+
+
+def cadastrar_oficio(db: Session, dados, dono_id: int, autor: Usuario, chamado_id: int | None = None) -> Oficio:
+    """Cadastra um ofício (sem commit). Usado pelo Planner e pelas Manutenções Integradas (solicitação de peças e
+    equipamentos a partir de um chamado). Todo ofício novo entra como PENDENTE_RESPOSTA, sem exceção."""
+    from app.services.auditoria import Acao, diferencas, registrar  # evita importação circular
+    from app.services.tipos import validar_para_oficio
+
+    ano = dados.data_oficio.year
+    validar_para_oficio(db, dados.tipo)
+    verificar_duplicidade(db, dono_id, dados.numero, ano, dados.protocolo)
+    oficio = Oficio(
+        **dados.model_dump(exclude={"dono_id"}),
+        ano=ano,
+        dono_id=dono_id,
+        status=StatusOficio.PENDENTE_RESPOSTA,
+        inicio_prazo=dados.data_oficio,
+        criado_por_id=autor.id,
+        chamado_id=chamado_id,
+    )
+    db.add(oficio)
+    registrar_historico(db, oficio, None, StatusOficio.PENDENTE_RESPOSTA, autor, "Cadastro do ofício")
+    db.flush()
+    registrar(db, autor, Acao.OFICIO_CRIADO, f"Cadastrou o ofício nº {oficio.numero}", oficio,
+              detalhes=diferencas({}, dados.model_dump(exclude={"dono_id"}, exclude_none=True)))
+    return oficio
 
 
 def alterar_status(

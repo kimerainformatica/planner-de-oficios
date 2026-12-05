@@ -1,15 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { Menu, ShieldCheck, X } from "lucide-react";
+import { FileSignature, LayoutGrid, Menu, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { exclusoesPendentes } from "../api/endpoints";
+import { exclusoesPendentes, resumoDocumentos } from "../api/endpoints";
 import { useVerificacao } from "../pages/Arquivos";
 import logo from "../assets/acqua-logo.svg";
 import {
   IconeArquivos,
   IconeAtividades,
   IconeExclusao,
-  IconeFeriados,
   IconeNovoOficio,
   IconeOficios,
   IconePainel,
@@ -19,6 +18,7 @@ import {
   type PropsIcone,
 } from "./Icones";
 import { SeletorTema } from "./SeletorTema";
+import { NomeUnidade } from "./Unidade";
 import { useAuth } from "../auth/AuthContext";
 import { ROTULO_PERFIL } from "../utils/formato";
 
@@ -31,6 +31,10 @@ type LinkMenu = {
   avisoContador?: string;
 };
 
+const IconeDocumentos = ({ tamanho = 20, className }: PropsIcone) => (
+  <FileSignature size={tamanho} className={className} aria-hidden />
+);
+
 /** "Ana Lima" → "AL" */
 function iniciais(nome = ""): string {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
@@ -38,7 +42,7 @@ function iniciais(nome = ""): string {
 }
 
 export function Layout() {
-  const { usuario, ehAdmin, ehMaster, sair } = useAuth();
+  const { usuario, ehAdmin, ehMaster, modulos, papelNo, sair } = useAuth();
   const [menuAberto, setMenuAberto] = useState(false);
   const { pathname } = useLocation();
 
@@ -50,6 +54,10 @@ export function Layout() {
     refetchInterval: 60_000,
   });
   const totalPendentes = pendentes.data?.total ?? 0;
+  // Integração com o módulo Documentos: atalho para redigir, com os documentos esperando a assinatura de quem está no app
+  const usaDocumentos = modulos.includes("DOCUMENTOS");
+  const paraAssinar = useQuery({ queryKey: ["documentos-resumo"], queryFn: resumoDocumentos, refetchInterval: 60_000,
+    enabled: usaDocumentos }).data?.para_assinar ?? 0;
   // Arquivos que sumiram ou foram alterados (verificação diária): aviso no menu para admin/master
   const problemasArquivos = useVerificacao(ehAdmin).data?.problemas.length ?? 0;
 
@@ -59,6 +67,16 @@ export function Layout() {
     { para: "/", rotulo: "Painel", icone: IconePainel, ativo: pathname === "/" },
     { para: "/oficios", rotulo: "Ofícios", icone: IconeOficios, ativo: emOficios },
     { para: "/oficios/novo", rotulo: "Novo ofício", icone: IconeNovoOficio, ativo: pathname === "/oficios/novo" },
+    ...(usaDocumentos
+      ? [{
+          para: "/documentos?novo=OFICIO",
+          rotulo: "Redigir ofício",
+          icone: IconeDocumentos,
+          ativo: false,
+          contador: paraAssinar,
+          avisoContador: "documento(s) aguardando a sua assinatura no módulo Documentos",
+        }]
+      : []),
     {
       para: "/exclusoes",
       rotulo: ehAdmin ? "Pedidos de exclusão" : "Meus pedidos de exclusão",
@@ -71,7 +89,6 @@ export function Layout() {
   const administracao: LinkMenu[] = ehAdmin
     ? [
         { para: "/usuarios", rotulo: "Usuários", icone: IconeUsuarios, ativo: pathname === "/usuarios" },
-        { para: "/feriados", rotulo: "Feriados", icone: IconeFeriados, ativo: pathname === "/feriados" },
         { para: "/tipos", rotulo: "Tipos de ofício", icone: IconeTipos, ativo: pathname === "/tipos" },
         {
           para: "/arquivos",
@@ -106,6 +123,7 @@ export function Layout() {
             aria-label="Planner de Ofícios · Instituto ACQUA, ir para o Painel">
             <img src={logo} alt="Instituto ACQUA" className="marca-logo" />
             <span className="marca-sistema">Planner de Ofícios</span>
+            <NomeUnidade className="marca-unidade" />
           </NavLink>
           <button className="btn-icone so-mobile" onClick={() => setMenuAberto((v) => !v)} aria-label="Menu">
             {menuAberto ? <X size={22} /> : <Menu size={22} />}
@@ -117,6 +135,17 @@ export function Layout() {
           {principais.map(item)}
           {administracao.length > 0 && <span className="nav-grupo">Administração</span>}
           {administracao.map(item)}
+          {modulos.length > 1 && (
+            <>
+              <span className="nav-grupo">Plataforma</span>
+              <NavLink to="/modulos" className="nav-link">
+                <span className="nav-ic">
+                  <LayoutGrid size={19} aria-hidden />
+                </span>
+                <span className="nav-rotulo">Módulos</span>
+              </NavLink>
+            </>
+          )}
         </nav>
 
         <div className="lateral-rodape">
@@ -125,9 +154,10 @@ export function Layout() {
             <span className="avatar" aria-hidden>{iniciais(usuario?.nome)}</span>
             <div>
               <strong>{usuario?.nome}</strong>
+              {usuario?.cargo_rotulo && <small className="cargo-linha">{usuario.cargo_rotulo}</small>}
               <small className="perfil-linha">
                 {ehMaster && <ShieldCheck size={13} />}
-                {usuario ? ROTULO_PERFIL[usuario.perfil] : ""}
+                {papelNo("OFICIOS") ? ROTULO_PERFIL[papelNo("OFICIOS")!] : ""}
               </small>
             </div>
             <button className="btn-sair" onClick={sair} title="Sair" aria-label="Sair">

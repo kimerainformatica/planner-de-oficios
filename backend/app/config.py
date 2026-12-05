@@ -9,6 +9,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
 
+    # Unidade atendida por este servidor (cada unidade tem o seu). Aparece no login, no menu e nos PDFs.
+    unidade_nome: str = ""
+    unidade_descricao: str = ""
+
     # 0.0.0.0 = aceita acesso de outros computadores da rede; 127.0.0.1 = só esta máquina
     app_host: str = "0.0.0.0"
     app_porta: int = 3112
@@ -23,7 +27,7 @@ class Settings(BaseSettings):
     upload_max_mb: int = 20
     extensoes_permitidas: set[str] = {".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".odt"}
 
-    # Prazos em DIAS ÚTEIS contados a partir da data do ofício
+    # Prazos em DIAS CORRIDOS contados a partir da data do ofício
     dias_atencao: int = 30
     dias_critico: int = 45
 
@@ -33,6 +37,28 @@ class Settings(BaseSettings):
 
     # Conferência automática dos arquivos (existência e hash), a cada N horas; 0 desliga
     verificacao_horas: int = 24
+
+    # Manutenções Integradas: o prazo do diagnóstico é em horas corridas, da abertura (o de cada empresa).
+    # Chamado sem diagnóstico com até N horas restantes aparece como "vencendo"
+    manutencao_alerta_horas: float = 4
+
+    # Documentos (ofícios e memorandos gerados no app): cidade e UF da linha de data ("São Luís, 20 de novembro
+    # de 2026.") e o endereço que vai no QR code de verificação (vazio: o endereço por onde o app foi aberto)
+    documentos_cidade: str = ""
+    documentos_uf: str = ""
+    documentos_url_publica: str = ""
+    documentos_dias_atencao: int = 3  # prazo dos documentos: "em atenção" a partir de N dias antes de vencer
+    # Acervo (arquivos da instituição e documentos controlados): tamanho máximo de cada arquivo, a partir de quantos
+    # dias antes da próxima revisão o documento aparece como "revisão chegando" e os tipos de arquivo aceitos
+    acervo_max_mb: int = 60
+    acervo_dias_revisao: int = 60
+    acervo_extensoes: set[str] = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".xls", ".xlsx", ".ods", ".csv",
+                                  ".ppt", ".pptx", ".odp", ".png", ".jpg", ".jpeg"}
+    # PDF digitalizado e imagem: o texto é lido por OCR (o do Windows, em português, na própria máquina). False
+    # desliga (sem Windows ou sem os pacotes winrt, ele já fica desligado sozinho)
+    acervo_ocr: bool = True
+    # Cadeia de certificados aceita nos ofícios assinados pelo GOV.BR
+    certificados_dir: Path = BASE_DIR / "certificados"
 
     cors_origins: list[str] = ["http://localhost:5173"]
     # Libera o front aberto por qualquer endereço da rede interna (10.x, 172.16–31.x, 192.168.x)
