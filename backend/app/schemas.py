@@ -35,6 +35,14 @@ class UsuarioOut(Esquema):
     cargo_rotulo: str | None = None  # o nome do cargo: lista, menu e bloco de assinatura dos documentos
     matricula: str | None = None
     cpf_mascarado: str | None = None  # o CPF nunca sai inteiro da API
+    # Registro no conselho de classe (CRO, COREN, CRM…) e o texto pronto ("COREN-MA 123456")
+    conselho: str | None = None
+    conselho_numero: str | None = None
+    conselho_uf: str | None = None
+    conselho_registro: str | None = None
+    conselhos_exigidos: list[str] = []  # os conselhos aceitos para o cargo (vazio: o cargo não exige registro)
+    conselho_pendente: bool = False  # o cargo exige registro e o cadastro não tem: pedido no próximo acesso
+    trocar_senha: bool = False  # senha provisória: troca obrigatória no próximo acesso
     modulos: list[AcessoModulo] = []
 
     @model_validator(mode="before")
@@ -45,6 +53,9 @@ class UsuarioOut(Esquema):
             return {
                 "id": v.id, "nome": v.nome, "login": v.login, "perfil": v.perfil, "ativo": v.ativo,
                 "cargo": v.cargo, "cargo_rotulo": v.cargo_rotulo, "matricula": v.matricula, "cpf_mascarado": mascarar_cpf(v.cpf),
+                "conselho": v.conselho, "conselho_numero": v.conselho_numero, "conselho_uf": v.conselho_uf,
+                "conselho_registro": v.conselho_registro, "conselhos_exigidos": list(cargos.conselhos_exigidos(v.cargo)),
+                "conselho_pendente": v.conselho_pendente, "trocar_senha": bool(v.trocar_senha),
                 "modulos": [
                     {"modulo": a.modulo, "perfil": a.perfil, "empresa_id": a.empresa_id,
                      "empresa_nome": a.empresa.nome if a.empresa else None}
@@ -69,8 +80,42 @@ def _validar_cargo(valor: str | None) -> str | None:
 
 class CargoOut(Esquema):
     valor: str  # o código gravado no usuário (não muda nunca)
-    rotulo: str  # o nome mostrado
+    rotulo: str  # o nome mostrado (o dado pelo MASTER ou o padrão)
+    rotulo_padrao: str  # o nome que vem no sistema (para voltar a ele)
     grupo: str  # só organiza o campo de seleção
+    conselhos: list[str] = []  # registro obrigatório nesses conselhos (o primeiro é o sugerido); vazio: não exige
+
+
+class CargoRenomear(Esquema):
+    """Nome novo de um cargo (só o MASTER). Vazio volta ao nome padrão."""
+
+    rotulo: str = Field(default="", max_length=200)
+
+
+class RegistroConselho(Esquema):
+    """O registro no conselho de classe: os três juntos; os três vazios apagam (só no cadastro)."""
+
+    conselho: str | None = Field(default=None, max_length=10, description="CRO, COREN, CRM, CRTR…")
+    numero: str | None = Field(default=None, max_length=20)
+    uf: str | None = Field(default=None, max_length=2)
+
+    @model_validator(mode="after")
+    def _conferir(self):
+        self.conselho, self.numero, self.uf = cargos.validar_registro(self.conselho, self.numero, self.uf)
+        return self
+
+
+class TrocaSenha(Esquema):
+    senha_atual: str = Field(min_length=1, max_length=128)
+    senha_nova: str = Field(min_length=8, max_length=128)
+
+
+class PrimeiroAcesso(Esquema):
+    """Pedido no primeiro acesso: a senha nova (se a atual é provisória) e o registro no conselho (se o cargo exige)."""
+
+    senha_atual: str | None = Field(default=None, max_length=128, description="Obrigatória para trocar a senha")
+    senha_nova: str | None = Field(default=None, min_length=8, max_length=128)
+    registro: RegistroConselho | None = None
 
 
 def _validar_acessos(modulos: list[AcessoModulo] | None) -> list[AcessoModulo] | None:
@@ -99,11 +144,18 @@ class UsuarioCriar(Esquema):
     cargo: str | None = Field(default=None, description="Código do cargo (GET /api/usuarios/cargos); vazio: sem cargo")
     matricula: str | None = Field(default=None, max_length=30)
     cpf: str | None = Field(default=None, max_length=20, description="Confere quem assinou pelo GOV.BR")
+    # Registro no conselho: opcional aqui; se o cargo exige e ficar vazio, a pessoa informa no primeiro acesso
+    registro: RegistroConselho | None = None
     modulos: list[AcessoModulo] = []  # módulos habilitados e o papel em cada um
 
     validar_cargo = field_validator("cargo")(_validar_cargo)
     validar_cpf = field_validator("cpf")(_validar_cpf)
     validar_modulos = field_validator("modulos")(_validar_acessos)
+
+    @model_validator(mode="after")
+    def _registro_do_cargo(self):
+        cargos.conferir_para_cargo(self.cargo, self.registro.conselho if self.registro else None)
+        return self
 
 
 class UsuarioAtualizar(Esquema):
@@ -114,6 +166,9 @@ class UsuarioAtualizar(Esquema):
     cargo: str | None = Field(default=None, description="Código do cargo; vazio ou null apaga; ausente mantém")
     matricula: str | None = Field(default=None, max_length=30, description="Texto vazio apaga")
     cpf: str | None = Field(default=None, max_length=20, description="Texto vazio apaga")
+    registro: RegistroConselho | None = Field(default=None, description="Ausente mantém; os três vazios apagam")
+    # Pede a troca da senha no próximo acesso (redefinir a senha de outra pessoa já pede sozinho)
+    exigir_troca_senha: bool | None = None
     # Se vier, define o acesso nos módulos informados e remove o dos módulos que o editor administra e
     # que não vieram na lista. Os módulos que o editor não administra nunca são tocados.
     modulos: list[AcessoModulo] | None = None

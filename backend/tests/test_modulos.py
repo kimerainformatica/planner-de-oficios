@@ -1,5 +1,7 @@
 """Módulos da plataforma: quem entra em qual módulo e quem administra o quê."""
 
+from tests.conftest import entrar_pela_primeira_vez
+
 OFICIOS_CLIENTE = {"modulo": "OFICIOS", "perfil": "CLIENTE"}
 OFICIOS_ADMIN = {"modulo": "OFICIOS", "perfil": "ADMIN"}
 MANUT_CLIENTE = {"modulo": "MANUTENCAO", "perfil": "CLIENTE"}
@@ -67,8 +69,7 @@ def test_manutencao_exige_acesso_ao_modulo(api, master, admin, ana, marta, paulo
 def test_admin_de_um_modulo_nao_e_admin_do_outro(api, master):
     # Admin só do Planner e cliente da Manutenção
     assert criar_usuario(api, master, "zeca", [OFICIOS_ADMIN, MANUT_CLIENTE]).status_code == 201
-    zeca = {"Authorization": "Bearer " + api.post(
-        "/api/auth/login", data={"username": "zeca", "password": "12345678"}).json()["access_token"]}
+    zeca = entrar_pela_primeira_vez(api, "zeca", "12345678")
     assert api.post("/api/feriados", json={"data": "2026-12-08", "descricao": "Padroeira"},
                     headers=zeca).status_code == 201  # poder de admin no Planner
     resumo = api.get("/api/manutencao/resumo", headers=zeca).json()
@@ -135,7 +136,7 @@ def test_admin_do_planner_nao_mexe_na_conta_de_quem_usa_outro_modulo(api, master
     assert api.patch(url, json={"ativo": False}, headers=admin).status_code == 403
     # Operacional da Manutenção não perde o Planner (regra)
     r = api.patch(url, json={"modulos": []}, headers=admin)
-    assert r.status_code == 400 and "precisa ter acesso ao Planner" in r.json()["detail"]
+    assert r.status_code == 400 and "precisa ter acesso ao módulo Ofícios" in r.json()["detail"]
     # O admin da Manutenção não mexe no papel do Planner
     assert api.patch(url, json={"modulos": [OFICIOS_ADMIN]}, headers=marta).status_code == 403
     # O MASTER edita tudo
@@ -192,7 +193,7 @@ def test_alterar_acesso_vale_na_hora_e_fica_na_auditoria(api, master, ana):
     ultima = api.get("/api/auditoria", headers=master).json()["itens"][0]
     assert ultima["descricao"] == "Alterou o usuário Ana (acesso aos módulos)"
     assert ultima["detalhes"]["modulos"] == {
-        "de": "Planner de Ofícios (cliente)", "para": "Manutenções Integradas (técnico · MSI)"}
+        "de": "Ofícios (cliente)", "para": "Manutenções Integradas (técnico · MSI)"}
 
 
 def test_todo_operacional_tem_o_planner(api, master, marta):

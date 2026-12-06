@@ -148,50 +148,32 @@
   }
 }
 
-/* caminho do ofício: um ponto percorre as três etapas */
-.login-caminho {
+/* os três módulos (o mesmo da Visão Clínica) */
+.login-pontos {
   position: relative;
   max-width: 460px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 12px;
   animation: surgir 0.8s var(--suave) 0.9s backwards;
 }
-.trilha {
-  position: relative;
-  height: 2px;
-  border-radius: 2px;
-  background: rgb(169 217 211 / 0.3);
-}
-.trilha span {
-  position: absolute;
-  top: -4px;
-  left: 0;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #7fe0d4;
-  box-shadow: 0 0 0 4px rgb(127 224 212 / 0.22);
-  animation: viajar 4.8s ease-in-out infinite;
-}
-@keyframes viajar {
-  0% {
-    left: 0;
-  }
-  45%,
-  55% {
-    left: calc(50% - 5px);
-  }
-  100% {
-    left: calc(100% - 10px);
-  }
-}
-.login-etapas {
+.login-pontos li {
   display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-  font-weight: 600;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
   color: var(--hero-suave);
+}
+.login-pontos svg {
+  flex-shrink: 0;
+  box-sizing: content-box;
+  padding: 6px;
+  border-radius: 9px;
+  background: rgb(53 189 175 / 0.16);
+  color: #7fe0d4;
 }
 
 /* ondas e bolhas */
@@ -470,7 +452,7 @@
   .login-hero-texto p {
     font-size: 14px;
   }
-  .login-caminho {
+  .login-pontos {
     display: none;
   }
   .ondas {

@@ -115,7 +115,7 @@ class DocumentoOut(Esquema):
     tipo: str  # código do modelo
     tipo_nome: str
     modelo: ModeloResumo
-    integra_planner: bool = False  # o modelo é o ofício: pode ser registrado no Planner de Ofícios
+    integra_planner: bool = False  # o modelo é o ofício: pode ser registrado no módulo Ofícios
     status: StatusDocumento
     etapa: EtapaDocumento
     titulo: str

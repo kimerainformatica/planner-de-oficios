@@ -433,16 +433,40 @@ padrão, e um botão mostra todos.
 
 ## Cargos da unidade
 
-- **Lista:** 34 cargos em 6 grupos. Cada um tem o **código** (gravado no usuário; não muda nunca) e o **nome**
+- **Lista:** 41 cargos em 7 grupos, com os **nomes da folha de pagamento** ("Diretor(a)", "Enfermeiro(a)",
+  "Coordenador(a) de Recursos Humanos"…). Cada um tem o **código** (gravado no usuário; não muda nunca) e o **nome**
   (mostrado; pode ser corrigido sem afetar quem já tem o cargo). Os grupos só organizam o campo de seleção.
 - **Dentistas:** um cargo por especialidade, gerado do catálogo de especialidades (`dentista_` + a especialidade;
-  "Dentista – " + o nome). Uma especialidade nova ganha o seu cargo sozinha.
+  "Cirurgião(ã)-Dentista – " + o nome). Uma especialidade nova ganha o seu cargo (e a exigência do CRO) sozinha.
+- **Nome escrito à mão → cargo:** `do_texto` acha o cargo com as mesmas palavras, ignorando acento, "(a)" e
+  preposições, com sinônimos (Diretor = Direção, Gerente = Gerência, RH = Recursos Humanos, T.I = Informática…). Os
+  13 nomes da folha de pagamento da unidade casam; "Cirurgião Dentista" sem especialidade fica vazio.
 - **Opcional e sem acesso:** o cargo só identifica a pessoa (lista de usuários, menu e bloco de assinatura dos
   documentos). O que ela vê e faz vem do perfil e dos módulos.
 - **Ao salvar:** um código da lista é gravado; vazio ou nulo apaga; sem o campo, mantém; outro valor é recusado
   ("Cargo inválido"). Quem gere a conta (o master ou o administrador que administra todos os módulos da pessoa) muda o
   cargo. O documento grava o **nome** do cargo no momento em que é redigido: mudar o cargo depois não muda os emitidos.
 
+## Registro no conselho de classe
+
+- **Quem precisa:** o cargo define os conselhos aceitos (o primeiro é o sugerido):
+
+  | Cargo | Conselho |
+  |---|---|
+  | Cirurgião(ã)-Dentista (todas as especialidades), Auxiliar em Saúde Bucal, Técnico(a) em Saúde Bucal | CRO |
+  | Enfermeiro(a) (todos), Técnico(a) de Enfermagem, Coordenador(a) da Qualidade | COREN |
+  | Médico(a) | CRM |
+  | Técnico(a) em Radiologia | CRTR |
+  | Diretor(a) Técnico(a), Diretor(a) Clínico(a) | CRO, CRM ou COREN |
+
+  Os outros cargos não exigem; quem quiser pode informar qualquer conselho da lista (CRO, COREN, CRM, CRTR, CRF,
+  CRBM, CRN, CRP, CREFITO, CRESS).
+- **Os três juntos:** conselho, número (números, e se precisar letras, ponto, hífen ou barra; até 20) e UF. Os três
+  vazios apagam (no cadastro). Um conselho que não vale para o cargo é recusado ("Para o cargo X, o registro é no
+  COREN").
+- **Pendente:** o cargo exige e o cadastro não tem um registro válido para ele (nunca teve, foi apagado ou o cargo
+  mudou para um que pede outro conselho; o registro antigo não é apagado). A pessoa informa no próximo acesso.
+- **Escrito:** "COREN-MA 123456". Mudanças ficam nas Atividades com o registro antigo e o novo.
 ## Login e sessão
 
 - **Duração:** a sessão dura `JWT_EXPIRA_MINUTOS` (480 = 8 horas).
@@ -450,7 +474,14 @@ padrão, e um botão mostra todos.
   `LOGIN_BLOQUEIO_MINUTOS` (5) naquele computador. O bloqueio é por login + endereço de rede, para que um computador
   não bloqueie os outros.
 - **Troca de senha:** encerra todas as sessões abertas do usuário, em qualquer computador. A tela de login explica o
-  motivo.
+  motivo. Quem troca a própria senha (primeiro acesso ou Minha conta) recebe uma sessão nova e continua trabalhando;
+  é preciso informar a senha atual, e a nova tem de ser diferente dela.
+- **Senha provisória:** a senha criada por um administrador, ou redefinida por ele para outra pessoa, é provisória
+  (`trocar_senha`). O administrador pode marcar ou desmarcar a troca na edição. Quem redefine a **própria** senha pela
+  tela de usuários não fica com ela provisória.
+- **Primeiro acesso:** com a senha provisória ou o registro no conselho pendente, o login funciona, mas a API só
+  responde a `GET /api/auth/me` e `POST /api/auth/primeiro-acesso`; o resto devolve `403` ("Conclua o primeiro
+  acesso…"). O que falta é pedido numa tela só; nada é gravado se uma das partes estiver errada.
 
 ## Atividades (auditoria)
 

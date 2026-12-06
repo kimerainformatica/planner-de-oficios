@@ -55,7 +55,7 @@ export function Quadro({ titulo = "Quadro de chamados" }: { titulo?: string }) {
           <h1>{titulo}</h1>
           <p className="texto-suave">
             {q.empresa ? `${q.empresa.nome} · ` : ""}cada chamado na etapa em que está, com o andamento das peças no
-            Planner. Atualiza sozinho a cada 30 segundos.
+            módulo Ofícios. Atualiza sozinho a cada 30 segundos.
           </p>
         </div>
         <div className="grupo filtros-quadro">

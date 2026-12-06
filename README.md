@@ -1,23 +1,24 @@
-# Planner de Ofícios · Instituto ACQUA
+# PLANNER ACQUA · Instituto ACQUA
 
 Sistema web interno organizado em **módulos**, com um login só:
 
-- **Planner de Ofícios:** cadastra ofícios, guarda os documentos e acompanha o prazo de resposta e de entrega em
+- **Ofícios:** cadastra ofícios, guarda os documentos e acompanha o prazo de resposta e de entrega em
   **dias corridos**, com alertas de atenção e crítico, painel de indicadores e registro de tudo o que foi alterado.
 - **Manutenções Integradas:** helpdesk em que o operacional abre chamados para as empresas técnicas (MSI, Realiza Predial,
   Realiza Climatização…), com diagnóstico em **24 horas corridas**, relatório técnico, quadro de acompanhamento e
-  solicitação de peças que vira um ofício no Planner.
+  solicitação de peças que vira um ofício no módulo Ofícios.
 - **Documentos:** ofícios, memorandos e os modelos da instituição redigidos no app, assinados no app ou pelo GOV.BR,
   com pastas e prazos; o **acervo** da Qualidade (controle de documentos ONA, lista mestra, busca no texto e OCR) e os
   documentos do acervo construídos no app.
 
 O que mudou em cada versão está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
 
-![Painel do Planner de Ofícios](docs/imagens/painel.png)
+![Painel do módulo Ofícios](docs/imagens/painel.png)
 
 ## Módulos e perfis
 
-- Depois do login, a tela **Módulos** mostra só os módulos liberados para a pessoa (com um só, ela vai direto).
+- Depois do login, o **Início** mostra um cartão por módulo liberado para a pessoa, com as funções dele (com um só
+  módulo, ela vai direto). Um menu lateral único troca de módulo sem sair da tela e recolhe aos ícones (Ctrl + B).
 - O papel é **por módulo**: administrador ou cliente no Planner; administrador, operacional ou técnico na Manutenção.
   O **master** administra todos.
 - O master cadastra e edita o acesso aos dois módulos. O administrador de um módulo só mexe no acesso a esse módulo.
@@ -41,7 +42,7 @@ O que mudou em cada versão está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md
   Um ofício que já existe no Planner também pode ser vinculado ao chamado.
   Os documentos são anexados no Planner, e tudo o que acontece com o ofício aparece na linha do tempo do chamado.
 
-## Planner de Ofícios
+## Ofícios
 
 - **Cadastro de ofícios:** número, data, tipo, destinatário (SES, ACQUA ou outro, com setor), protocolo, observação,
   o documento do ofício e um documento de referência.
@@ -127,14 +128,14 @@ O passo a passo completo, com rede, firewall e o MySQL portátil sem administrad
 
 | Ramo | Versão | Módulos | Visual | Situação |
 |---|---|---|---|---|
-| `main` | 2.5 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos e acervo) | "Correnteza" | **Em produção** desde 05/12/2026; tem todas as versões |
+| `main` | 2.6 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos e acervo) | "Correnteza" | **Em produção** desde 05/12/2026 (2.6 em 06/12/2026); tem todas as versões |
 | `feature/2.4-planner-de-documentos` | 2.4 | Planner de Ofícios + Manutenções Integradas + Documentos (planner de documentos) | "Correnteza" | Histórico (já no `main`) |
 | `feature/2.3-controle-de-tetos` | 2.3 | Planner de Ofícios + Manutenções Integradas + Documentos | "Correnteza" | Histórico (já no `main`) |
 | `feature/2.2-preventivas-prazos-diagnostico` | 2.2 | Planner de Ofícios + Manutenção Clínica, com preventivas | "Correnteza" | Histórico (já no `main`) |
 | `feature/modulos-manutencao-clinica` | 2.0 | Planner de Ofícios + Manutenção Clínica | "Correnteza" | Histórico (já no `main`) |
 | `visual-classico` | 1.1 | Planner de Ofícios | Clássico, **sem nenhuma animação** nem transição, fontes do sistema | Estável, para computadores mais simples (sem os módulos da 2.x) |
 
-### Versões 2.0 a 2.5 (todas no `main`)
+### Versões 2.0 a 2.6 (todas no `main`)
 
 - **Módulos com um login só:** Planner de Ofícios e Manutenções Integradas, com o papel definido por módulo. Todo
   operacional da Manutenção também usa o Planner.
@@ -154,8 +155,13 @@ O passo a passo completo, com rede, firewall e o MySQL portátil sem administrad
 - **Acervo e construção (2.5):** o acervo da Qualidade em pastas e subpastas, com versões, lista mestra (Excel),
   busca no texto e OCR dos digitalizados; o documento controlado (capa, sumário, cabeçalho de controle, histórico),
   que entra no acervo ao emitir; os arquivos do acervo construídos no app como rascunhos; e os cargos da unidade.
-- **Banco:** migrações 0011 a 0022.
-- **Testes:** 166 testes da API.
+- **Primeiro acesso e conselho (2.6):** senha provisória com troca obrigatória no primeiro acesso, registro no
+  conselho de classe (CRO, COREN, CRM, CRTR) exigido pelos cargos da saúde, *Minha conta* e os cargos com os nomes
+  da folha de pagamento. O sistema passa a se chamar **PLANNER ACQUA**, com o visual da Visão Clínica: um menu
+  lateral único para os três módulos, a tela Início, telas mais compactas e carregadas sob demanda. Na 2.6.1, o
+  MASTER renomeia os cargos da lista.
+- **Banco:** migrações 0011 a 0024.
+- **Testes:** 173 testes da API e 10 fluxos de tela.
 
 O que mudou e como aplicar no servidor está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
 
@@ -178,7 +184,7 @@ npm install
 npm run build                  # depois, Ctrl+F5 no navegador
 ```
 
-O `main` (2.5) muda o banco: faça o backup, rode `alembic upgrade head` e reinicie o sistema. O passo a passo está em
+O `main` (2.6) muda o banco: faça o backup, rode `alembic upgrade head` e reinicie o sistema. O passo a passo está em
 [ATUALIZACOES.md](docs/ATUALIZACOES.md#como-aplicar-no-servidor). Depois da migração, voltar para a 1.1
 (`visual-classico`) exige restaurar o backup do banco.
 
@@ -202,8 +208,8 @@ docker-compose.yml    MySQL 8.4 isolado (alternativa com Docker)
 
 ```powershell
 cd backend
-.venv\Scripts\python -m pytest              # API: 147 testes, não precisam do MySQL
-.venv\Scripts\python -m pytest tests_e2e    # telas: 9 fluxos no Edge (compile o front antes)
+.venv\Scripts\python -m pytest              # API: 173 testes, não precisam do MySQL
+.venv\Scripts\python -m pytest tests_e2e    # telas: 10 fluxos no Edge (compile o front antes)
 ```
 
 ## Licença

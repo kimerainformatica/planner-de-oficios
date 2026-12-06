@@ -19,7 +19,7 @@ CAMPOS_FORMATO = ("nome", "estrutura", "digitos", "recuo_cm", "mostrar_assunto",
 MODELOS_INICIAIS = [
     {
         "codigo": TIPO_OFICIO, "nome": "Ofício", "estrutura": EstruturaDocumento.EXTERNO, "digitos": 3,
-        "descricao": "Comunicação externa da unidade, com destinatário por extenso. Pode ser registrado no Planner "
+        "descricao": "Comunicação externa da unidade, com destinatário por extenso. Pode ser registrado no módulo Ofícios "
                      "de Ofícios na emissão.",
         "recuo_cm": 1.75, "forma_assinatura": FormaAssinatura.GOVBR, "mostrar_assunto": True, "data_no_fim": False,
         "rotulo_ident": "ID: nº", "vocativo": "Prezado (a) Senhor (a),", "fecho": "Atenciosamente,",

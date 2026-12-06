@@ -687,7 +687,7 @@ def quadro(
             ColunaQuadro(chave="EM_EXECUCAO", titulo="Em execução",
                          descricao="Diagnosticados, com o serviço em andamento.", chamados=out(execucao)),
             ColunaQuadro(chave="AGUARDANDO_PECAS", titulo="Aguardando peças / equipamentos",
-                         descricao="Com ofício no Planner de Ofícios ainda sem resposta ou entrega.", chamados=out(pecas)),
+                         descricao="Com ofício no módulo Ofícios ainda sem resposta ou entrega.", chamados=out(pecas)),
             ColunaQuadro(chave="CONCLUIDOS", titulo=f"Concluídos ({dias} dias)",
                          descricao="Com o tempo de solução depois do diagnóstico.", chamados=out(concluidos)),
         ],
@@ -730,7 +730,7 @@ def solicitar_pecas(chamado_id: int, dados: SolicitacaoPecasCriar, db: DbDep, us
     oficio.chamado = chamado
     nome_tipo = db.get(TipoOficio, dados.tipo).nome
     regras.registrar(db, chamado, usuario, TipoInteracao.OFICIO, agora,
-                     f"Solicitação registrada no Planner de Ofícios: ofício nº {regras.numero_oficio(oficio)} "
+                     f"Solicitação registrada no módulo Ofícios: ofício nº {regras.numero_oficio(oficio)} "
                      f"({nome_tipo}).\nItens: {dados.itens}")
     db.commit()
     return _detalhe(chamado, usuario, agora, settings)
@@ -769,7 +769,7 @@ def vincular_oficio(chamado_id: int, oficio_id: int, db: DbDep, usuario: Usuario
     # Ofício que o usuário não vê no Planner responde 404, para não revelar que existe
     oficio = db.scalar(select(Oficio).where(Oficio.id == oficio_id, escopo_planner(usuario)))
     if oficio is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ofício não encontrado no Planner")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ofício não encontrado no módulo Ofícios")
     if oficio.chamado_id == chamado.id:
         raise HTTPException(status.HTTP_409_CONFLICT, "O ofício já está vinculado a este chamado")
     if oficio.chamado_id is not None:
@@ -781,8 +781,8 @@ def vincular_oficio(chamado_id: int, oficio_id: int, db: DbDep, usuario: Usuario
     oficio.chamado = chamado
     nome_tipo = oficio.tipo_info.nome if oficio.tipo_info else "sem tipo"
     regras.registrar(db, chamado, usuario, TipoInteracao.OFICIO, agora,
-                     f"Ofício nº {regras.numero_oficio(oficio)} ({nome_tipo}), já cadastrado no Planner de Ofícios, "
-                     f"vinculado a este chamado. Situação no Planner: {regras.ROTULO_OFICIO[oficio.status]}.")
+                     f"Ofício nº {regras.numero_oficio(oficio)} ({nome_tipo}), já cadastrado no módulo Ofícios, "
+                     f"vinculado a este chamado. Situação nos Ofícios: {regras.ROTULO_OFICIO[oficio.status]}.")
     db.commit()
     return _detalhe(chamado, usuario, agora, settings)
 
@@ -806,7 +806,7 @@ def desvincular_oficio(chamado_id: int, oficio_id: int, db: DbDep, usuario: Usua
                         f"Desvinculou o ofício nº {oficio.numero} do chamado {chamado.codigo} das Manutenções Integradas",
                         oficio)
     regras.registrar(db, chamado, usuario, TipoInteracao.OFICIO, agora,
-                     f"Ofício nº {regras.numero_oficio(oficio)} desvinculado deste chamado. Ele continua no Planner "
+                     f"Ofício nº {regras.numero_oficio(oficio)} desvinculado deste chamado. Ele continua nos Ofícios "
                      "de Ofícios.")
     db.commit()
     return _detalhe(chamado, usuario, agora, settings)

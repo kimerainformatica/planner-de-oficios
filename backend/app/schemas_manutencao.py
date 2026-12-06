@@ -193,7 +193,7 @@ class TipoSolicitacao(Esquema):
 
 
 class SolicitacaoPecasCriar(Esquema):
-    """Ofício de solicitação de peças ou equipamentos, registrado no Planner de Ofícios e ligado ao chamado."""
+    """Ofício de solicitação de peças ou equipamentos, registrado no módulo Ofícios e ligado ao chamado."""
 
     tipo: str = Field(description="SOLICITACAO_EQUIPAMENTOS ou PECAS_MANUTENCAO (GET /api/manutencao/tipos-solicitacao)")
     numero: str = Field(min_length=1, max_length=30)

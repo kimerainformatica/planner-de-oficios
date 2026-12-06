@@ -1,6 +1,6 @@
 # Manual do usuário
 
-Como usar o sistema no dia a dia: o Planner de Ofícios e, no fim, a [Manutenções Integradas](#manutenção-clínica). As
+Como usar o PLANNER ACQUA no dia a dia: o módulo Ofícios e, no fim, a [Manutenções Integradas](#manutenção-clínica). As
 regras por trás de cada tela estão em [REGRAS.md](REGRAS.md).
 
 ## Entrar
@@ -19,7 +19,16 @@ regras por trás de cada tela estão em [REGRAS.md](REGRAS.md).
 
 ## O menu
 
-O menu fica à esquerda. No celular, ele abre pelo botão ☰ no alto.
+O menu fica à esquerda e é o mesmo para todos os módulos. No celular, ele abre pelo botão ☰ no alto.
+
+- **Troca de módulo:** os botões no topo do menu (Ofícios, Manutenção, Documentos) aparecem para quem tem mais de um
+  módulo.
+- **Sistema:** *Início* (um cartão por módulo, com as funções e os contadores), *Usuários* (administradores) e
+  *Minha conta* (senha e registro no conselho).
+- **Recolher o menu:** no computador, o botão no canto do menu (ou **Ctrl + B**) deixa só os ícones; passe o mouse
+  sobre um ícone para ver o nome. A escolha fica guardada naquele navegador.
+
+Itens do módulo Ofícios:
 
 | Item | Quem vê | Para quê |
 |---|---|---|
@@ -163,8 +172,9 @@ Lista de tudo o que foi feito, filtrável por tipo de atividade e período. Cliq
 
 ### Usuários
 
-- **Novo usuário:** nome, login, senha (mínimo de 8 caracteres) e o **acesso aos módulos**:
-  - Planner de Ofícios: *Sem acesso*, *Cliente* ou *Administrador*;
+- **Novo usuário:** nome, login, **senha provisória** (mínimo de 8 caracteres; a pessoa troca por uma dela no
+  primeiro acesso) e o **acesso aos módulos**:
+  - Ofícios: *Sem acesso*, *Cliente* ou *Administrador*;
   - Manutenções Integradas: *Sem acesso*, *Operacional*, *Técnico* (escolha também a empresa) ou *Administrador*;
   - Documentos: *Sem acesso*, *Redator* ou *Administrador*.
 
@@ -172,17 +182,36 @@ Lista de tudo o que foi feito, filtrável por tipo de atividade e período. Cliq
 - **Operacional sempre tem o Planner:** ao escolher *Operacional* ou *Administrador* na Manutenção, o Planner vem
   como *Cliente* (ou mantém o papel que a pessoa já tinha) e a opção *Sem acesso* some. O técnico fica só na
   Manutenção.
-- **Cargo:** escolhido na lista de cargos da unidade (agrupada por área: direção e gerência, administrativo, TI,
-  qualidade e enfermagem, atendimento e assistência odontológica) ou *Sem cargo definido*. Aparece na lista de
+- **Cargo:** escolhido na lista de cargos da unidade, com os nomes da folha de pagamento (agrupada por área: direção
+  e gerência, administrativo, TI, enfermagem e qualidade, atendimento, assistência médica e assistência odontológica)
+  ou *Sem cargo definido*. Aparece na lista de
   usuários, embaixo do nome no menu e no bloco de assinatura dos documentos. **Não dá acesso a nada**: o que a pessoa
-  vê e faz vem do acesso aos módulos.
+  vê e faz vem do acesso aos módulos. O **MASTER** pode renomear os cargos no botão **Cargos**, no topo da tela
+  de Usuários: o nome novo vale para todos que têm o cargo e para os documentos criados daqui em diante (os já
+  emitidos mantêm o nome da época); o botão ↺ volta ao nome original.
+- **Registro no conselho de classe:** conselho, número e UF. **Obrigatório** para os cargos da saúde (dentistas,
+  ASB e TSB: CRO; enfermagem e coordenação da qualidade: COREN; médico: CRM; técnico em radiologia: CRTR; diretor
+  técnico e clínico: CRO, CRM ou COREN). Se o administrador deixar em branco, a pessoa informa no primeiro acesso. A
+  lista de usuários mostra o registro embaixo do cargo e avisa *Falta o COREN* (ou o conselho do cargo).
 - **Matrícula/ID:** sai no bloco de assinatura dos documentos (ofícios e memorandos).
 - **CPF:** opcional; serve só para conferir quem assinou os ofícios pelo GOV.BR. Depois de salvo aparece mascarado.
 - **Editar:** altera nome, login, situação (ativo ou inativo), senha e o acesso aos módulos. Deixe a senha em branco
-  para manter a atual. Trocar a senha encerra as sessões abertas daquela pessoa. O administrador de um módulo só
+  para manter a atual. Trocar a senha encerra as sessões abertas daquela pessoa, e a senha nova é **provisória**
+  (*Pedir uma nova senha no próximo acesso* vem marcado; desmarque se for a senha definitiva). A lista mostra
+  *Senha provisória* enquanto a pessoa não trocar. O administrador de um módulo só
   altera o nome, o login, a senha e a situação de quem usa apenas módulos que ele administra.
 - **Depois do login:** quem tem acesso a mais de um módulo (o master, por exemplo) escolhe o módulo na tela
   **Módulos**. Quem tem só um módulo entra direto nele.
+
+### Primeiro acesso e Minha conta
+
+- **Primeiro acesso:** quem entra com a senha provisória vê a tela *Bem-vindo(a)* antes de qualquer módulo: digita a
+  senha provisória, a nova senha (mínimo de 8 caracteres) e a confirmação. Se o cargo exige registro no conselho e o
+  cadastro não tem, a mesma tela pede o conselho, o número e a UF. Ao salvar, a pessoa entra no sistema. Até concluir,
+  nada mais abre (nem pela API).
+- **Minha conta** (no menu de todos os módulos, ao lado de *Sair*): trocar a própria senha (pede a atual; as sessões
+  abertas em outros computadores são encerradas) e manter o registro no conselho. Quem tem cargo da saúde não pode
+  apagar o registro, só trocar.
 
 
 ### Timbrado (módulo Documentos)
@@ -329,7 +358,7 @@ dela sem pasta.
 ## Manutenções Integradas
 
 Helpdesk para pedir suporte técnico às empresas (MSI, Realiza Predial, Realiza Climatização…). Abra pelo cartão
-**Manutenções Integradas** na tela **Módulos**.
+**Manutenções Integradas** no **Início** ou pelo botão *Manutenção* no topo do menu.
 
 | Item do menu | Quem vê | Para quê |
 |---|---|---|

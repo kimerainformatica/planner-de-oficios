@@ -1,16 +1,17 @@
-/* Tokens de cor (claro e escuro), identidade ACQUA e estilos base — visual "Correnteza" */
+/* Tokens de cor (claro e escuro), identidade ACQUA e estilos base — o mesmo visual da Visão Clínica (PLANNER ACQUA) */
 
 /* ================= Tokens ================= */
 :root {
   color-scheme: light;
-  --fundo: #eef5f5;
+  --fundo: #f3f7f7;
   --superficie: #ffffff;
-  --superficie-2: #f5fafa;
-  --borda: #d5e4e5;
+  --superficie-2: #f4f9f9;
+  --borda: #dae6e7;
   --borda-forte: #b8cfd1;
-  --texto: #0b2b30;
-  --texto-suave: #3d5e63;
-  --texto-fraco: #4f6c72;
+  --hover: #eaf4f3;
+  --texto: #17363b;
+  --texto-suave: #45656a;
+  --texto-fraco: #5f7b80;
   /* Identidade do Instituto ACQUA: verde-água e azul-petróleo do logotipo. Em botões e links usa-se um
      degrau mais escuro do verde-água, para o texto branco e os links terem contraste suficiente. */
   --marca: #35bdaf;
@@ -20,8 +21,24 @@
   --primaria-suave: #ddf3f0;
   --primaria-texto: #ffffff;
   --foco: #149488;
-  /* menu lateral em verde-petróleo (nos dois temas) */
-  --lateral-fundo: #0b3d44;
+  /* Menu lateral nas cores do instituto: o verde-água do logotipo correndo para o azul-petróleo, alguns tons
+     mais fundos para o texto branco ter contraste (o mesmo da Visão Clínica). */
+  --sidebar-bg: #1d7680;
+  --sidebar-bg-2: #1d6884;
+  --sidebar-text: #f1fbfa;
+  --sidebar-muted: #d9f3f0;
+  --sidebar-hover: rgb(255 255 255 / 0.1);
+  --sidebar-active: rgb(255 255 255 / 0.17);
+  --sidebar-active-icon: #c6f3ed;
+  --sidebar-indicator: #9ee8de;
+  --sidebar-line: rgb(255 255 255 / 0.18);
+  --sidebar-well: rgb(255 255 255 / 0.1);
+  --pill-bg: #ffffff;
+  --pill-text: #145f66;
+  --pill-shadow: 0 1px 3px rgb(4 38 42 / 0.18);
+  --brand-plaque: #ffffff;
+  --brand-shadow: 0 8px 22px rgb(4 38 42 / 0.16);
+  --lateral-fundo: #1d7680;
   --lateral-texto: #d8eeec;
   --lateral-suave: #9ccbc5;
   --lateral-hover: rgb(255 255 255 / 0.07);
@@ -61,15 +78,16 @@
   --serie-4: #eda100;
   --grade-grafico: #dde9ea;
 
-  --raio: 18px;
-  --raio-m: 14px;
-  --raio-p: 12px;
-  --sombra: 0 1px 2px rgb(11 43 48 / 0.05), 0 6px 18px rgb(11 43 48 / 0.06);
-  --sombra-media: 0 2px 4px rgb(11 43 48 / 0.06), 0 14px 32px rgb(11 43 48 / 0.11);
-  --sombra-alta: 0 24px 60px rgb(11 43 48 / 0.22);
-  --mola: cubic-bezier(0.5, 1.6, 0.4, 1);
+  --raio: 16px;
+  --raio-m: 12px;
+  --raio-p: 10px;
+  --sombra: 0 1px 2px rgb(11 61 68 / 0.04);
+  --sombra-media: 0 8px 24px rgb(11 61 68 / 0.1);
+  --sombra-alta: 0 20px 48px rgb(11 61 68 / 0.2);
+  /* movimento discreto (sem o "salto" de antes): mais leve de ver e de desenhar */
+  --mola: cubic-bezier(0.2, 0.8, 0.2, 1);
   --suave: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --lateral: 272px;
+  --lateral: 260px;
   --fonte-titulo: "Sora Variable", "Segoe UI", system-ui, sans-serif;
   font-family: "Plus Jakarta Sans Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
 }
@@ -90,7 +108,24 @@
   --primaria-texto: #03201d;
   --foco: #5fd0c3;
   --marca-azul: #3a9bbb;
-  --lateral-fundo: #04161a;
+  --hover: #12343a;
+  --superficie-2: #0a2125;
+  --sidebar-bg: #0b343b;
+  --sidebar-bg-2: #0a2c3d;
+  --sidebar-text: #cfe7e5;
+  --sidebar-muted: #86b5b0;
+  --sidebar-hover: rgb(255 255 255 / 0.07);
+  --sidebar-active: rgb(53 189 175 / 0.16);
+  --sidebar-active-icon: #35bdaf;
+  --sidebar-indicator: #35bdaf;
+  --sidebar-line: rgb(255 255 255 / 0.1);
+  --sidebar-well: rgb(255 255 255 / 0.05);
+  --pill-bg: #35bdaf;
+  --pill-text: #04262a;
+  --pill-shadow: none;
+  --brand-plaque: #f3fbfa;
+  --brand-shadow: 0 10px 30px rgb(0 0 0 / 0.2);
+  --lateral-fundo: #0b343b;
   --lateral-texto: #cfe7e5;
   --lateral-suave: #86b5b0;
   --lateral-hover: rgb(255 255 255 / 0.05);
@@ -118,9 +153,9 @@
   --recebimento-borda: #4a3c86;
   --recebido: #8ee2bc;
   --recebido-fundo: #0f3a2a;
-  --sombra: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 18px rgb(0 0 0 / 0.3);
-  --sombra-media: 0 2px 4px rgb(0 0 0 / 0.35), 0 14px 32px rgb(0 0 0 / 0.45);
-  --sombra-alta: 0 24px 60px rgb(0 0 0 / 0.6);
+  --sombra: 0 1px 2px rgb(0 0 0 / 0.35);
+  --sombra-media: 0 6px 20px rgb(0 0 0 / 0.4);
+  --sombra-alta: 0 18px 44px rgb(0 0 0 / 0.55);
   /* mesmas séries, degraus próprios para o fundo escuro, validados à parte */
   --serie-1: #3987e5;
   --serie-2: #d95926;
@@ -139,9 +174,10 @@ body {
   margin: 0;
   background: var(--fundo);
   color: var(--texto);
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 1.5;
-  transition: background 0.3s;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
 }
 h1,
 h2,
@@ -150,10 +186,10 @@ p {
 }
 h1 {
   font-family: var(--fonte-titulo);
-  font-size: 30px;
+  font-size: 25px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  line-height: 1.15;
+  line-height: 1.2;
 }
 h2 {
   font-size: 16px;
@@ -202,7 +238,7 @@ button {
 @keyframes surgir {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(4px);
   }
 }
 @keyframes crescer {
@@ -213,19 +249,7 @@ button {
 /* cada tela entra com seus blocos subindo um depois do outro ("backwards": depois da entrada não fica
    transform nenhum, senão os modais fixos dentro do bloco passariam a se posicionar por ele) */
 .conteudo > * {
-  animation: surgir 0.55s var(--suave) backwards;
-}
-.conteudo > :nth-child(2) {
-  animation-delay: 0.05s;
-}
-.conteudo > :nth-child(3) {
-  animation-delay: 0.1s;
-}
-.conteudo > :nth-child(4) {
-  animation-delay: 0.15s;
-}
-.conteudo > :nth-child(n + 5) {
-  animation-delay: 0.2s;
+  animation: surgir 0.2s var(--suave) backwards;
 }
 /* quem pediu menos movimento no sistema vê tudo parado */
 @media (prefers-reduced-motion: reduce) {

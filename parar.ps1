@@ -1,4 +1,4 @@
-# Desliga o Planner de Ofícios (sistema na porta 3112 e o MySQL isolado na 3307).
+# Desliga o PLANNER ACQUA (sistema na porta 3112 e o MySQL isolado na 3307).
 # Não mexe no outro MySQL da máquina (porta 3306).
 
 $mysql = Join-Path $env:USERPROFILE "planner-oficios-mysql"

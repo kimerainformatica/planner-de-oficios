@@ -106,7 +106,7 @@ def criar(
         dono = db.get(Usuario, dados.dono_id)
         if dono is None or not dono.ativo or not dono.tem_acesso(Modulo.OFICIOS):
             raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, "O cliente informado não existe, está inativo ou não tem acesso ao Planner de Ofícios"
+                status.HTTP_400_BAD_REQUEST, "O cliente informado não existe, está inativo ou não tem acesso ao módulo Ofícios"
             )
         dono_id = dono.id
 

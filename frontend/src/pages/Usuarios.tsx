@@ -1,13 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, UserPlus } from "lucide-react";
+import { Briefcase, Pencil, RotateCcw, Search, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { atualizarUsuario, criarUsuario, listarCargos, listarEmpresas, listarUsuarios } from "../api/endpoints";
+import {
+  atualizarUsuario, criarUsuario, listarCargos, listarEmpresas, listarUsuarios, renomearCargo,
+} from "../api/endpoints";
 import { ROTULO_PAPEL_MANUTENCAO } from "../utils/manutencao";
 import { ROTULO_PAPEL_DOCUMENTOS } from "./documentos/comum";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { Botao, Campo, Carregando, ErroBox, Modal } from "../components/ui";
-import type { AcessoModulo, CargoUsuario, Modulo, Perfil, Usuario } from "../types";
+import { CamposRegistro, comConselhoSugerido, textoConselhos } from "../components/CamposRegistro";
+import type { AcessoModulo, CargoUsuario, Modulo, Perfil, RegistroConselho, Usuario } from "../types";
 import { ROTULO_PERFIL } from "../utils/formato";
 import { modulosQueAdministra, MODULOS, podeEditar, podeEditarAcesso, podeGerirConta } from "../utils/modulos";
 
@@ -28,6 +31,7 @@ export function Usuarios() {
   const { usuario: eu, ehMaster } = useAuth();
   const consulta = useQuery({ queryKey: ["usuarios"], queryFn: () => listarUsuarios() });
   const [editando, setEditando] = useState<Usuario | "novo" | null>(null);
+  const [vendoCargos, setVendoCargos] = useState(false);
 
   return (
     <>
@@ -40,9 +44,17 @@ export function Usuarios() {
               : "Você habilita pessoas nos módulos que administra. Administradores e masters são geridos pelo MASTER."}
           </p>
         </div>
-        <button className="btn btn-primario" onClick={() => setEditando("novo")}>
-          <UserPlus size={18} /> Novo usuário
-        </button>
+        <div className="grupo">
+          {ehMaster && (
+            <button className="btn btn-secundario" onClick={() => setVendoCargos(true)}
+              title="Renomear os cargos da lista (só o MASTER)">
+              <Briefcase size={17} /> Cargos
+            </button>
+          )}
+          <button className="btn btn-primario" onClick={() => setEditando("novo")}>
+            <UserPlus size={18} /> Novo usuário
+          </button>
+        </div>
       </header>
 
       {consulta.isPending ? (
@@ -69,7 +81,10 @@ export function Usuarios() {
                     {u.nome}
                     {u.id === eu?.id && <small className="texto-suave"> (você)</small>}
                   </td>
-                  <td>{u.cargo_rotulo ?? <span className="texto-suave">—</span>}</td>
+                  <td>
+                    {u.cargo_rotulo ?? <span className="texto-suave">—</span>}
+                    {u.conselho_registro && <small className="texto-suave registro-linha">{u.conselho_registro}</small>}
+                  </td>
                   <td>{u.login}</td>
                   <td>
                     <div className="acessos">
@@ -90,7 +105,19 @@ export function Usuarios() {
                       )}
                     </div>
                   </td>
-                  <td>{u.ativo ? "Ativo" : "Inativo"}</td>
+                  <td>
+                    <div className="acessos">
+                      <span>{u.ativo ? "Ativo" : "Inativo"}</span>
+                      {u.ativo && u.trocar_senha && (
+                        <span className="badge badge-alerta" title="Troca a senha no próximo acesso">Senha provisória</span>
+                      )}
+                      {u.ativo && u.conselho_pendente && (
+                        <span className="badge badge-alerta" title="Informa o registro no próximo acesso">
+                          Falta o {textoConselhos(u.conselhos_exigidos)}
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className="num">
                     <button className="btn btn-fantasma btn-pequeno" onClick={() => setEditando(u)}
                       disabled={!podeEditar(eu, u)}
@@ -108,8 +135,110 @@ export function Usuarios() {
       {editando && (
         <ModalUsuario usuario={editando === "novo" ? null : editando} aoFechar={() => setEditando(null)} />
       )}
+      {vendoCargos && <ModalCargos usuarios={consulta.data ?? []} aoFechar={() => setVendoCargos(false)} />}
     </>
   );
+}
+
+/** Só o MASTER: muda o nome com que cada cargo aparece (lista, menu, documentos novos). O código fica, então quem
+ * tem o cargo continua com ele; os documentos já emitidos guardam o nome da época. */
+function ModalCargos({ usuarios, aoFechar }: { usuarios: Usuario[]; aoFechar: () => void }) {
+  const cargos = useQuery({ queryKey: ["cargos"], queryFn: listarCargos });
+  const [busca, setBusca] = useState("");
+  const termo = semAcento(busca.trim());
+  const lista = (cargos.data ?? []).filter(
+    (c) => !termo || semAcento(`${c.rotulo} ${c.rotulo_padrao} ${c.grupo}`).includes(termo),
+  );
+  const pessoas = (valor: string) => usuarios.filter((u) => u.cargo === valor).length;
+
+  return (
+    <Modal titulo="Nomes dos cargos" aoFechar={aoFechar}>
+      <div className="formulario">
+        <p className="texto-suave">
+          O nome novo vale na lista de usuários, no menu e nos documentos criados daqui em diante. Quem já tem o cargo
+          continua com ele; os documentos já emitidos mantêm o nome da época.
+        </p>
+        <Campo rotulo="Procurar cargo">
+          {(id) => (
+            <div className="cargo-busca">
+              <Search size={15} aria-hidden />
+              <input id={id} className="input" value={busca} onChange={(e) => setBusca(e.target.value)}
+                placeholder="Ex.: enfermeiro, dentista, informática" />
+            </div>
+          )}
+        </Campo>
+        {cargos.isPending ? (
+          <Carregando />
+        ) : cargos.isError ? (
+          <ErroBox erro={cargos.error} />
+        ) : lista.length === 0 ? (
+          <p className="texto-suave">Nenhum cargo com esse nome.</p>
+        ) : (
+          porGrupo(lista).map(([grupo, itens]) => (
+            <section key={grupo} className="cargo-grupo" aria-label={grupo}>
+              <h3>{grupo}</h3>
+              {itens.map((c) => <LinhaCargo key={`${c.valor}:${c.rotulo}`} cargo={c} pessoas={pessoas(c.valor)} />)}
+            </section>
+          ))
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function LinhaCargo({ cargo, pessoas }: { cargo: CargoUsuario; pessoas: number }) {
+  const { usuario: eu, atualizarEu } = useAuth();
+  const avisar = useToast();
+  const queryClient = useQueryClient();
+  const [nome, setNome] = useState(cargo.rotulo);
+  const mudou = nome.trim().replace(/\s+/g, " ") !== cargo.rotulo;
+  const renomeado = cargo.rotulo !== cargo.rotulo_padrao;
+
+  const salvar = useMutation({
+    mutationFn: (rotulo: string) => renomearCargo(cargo.valor, rotulo),
+    onSuccess: (novo) => {
+      queryClient.setQueryData<CargoUsuario[]>(["cargos"], (lista) =>
+        lista?.map((c) => (c.valor === novo.valor ? novo : c)));
+      queryClient.invalidateQueries({ queryKey: ["usuarios"] });
+      if (eu && eu.cargo === novo.valor) atualizarEu({ ...eu, cargo_rotulo: novo.rotulo });
+      avisar(novo.rotulo === cargo.rotulo ? "Nenhuma mudança." : `Cargo renomeado para ${novo.rotulo}.`);
+    },
+  });
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (mudou) salvar.mutate(nome);
+  }
+
+  return (
+    <form className="cargo-linha" onSubmit={enviar}>
+      <div className="cargo-nome">
+        <input className="input" value={nome} maxLength={120} onChange={(e) => setNome(e.target.value)}
+          aria-label={`Nome do cargo ${cargo.rotulo}`} />
+        <small className="texto-suave">
+          {pessoas === 0 ? "Ninguém com este cargo" : pessoas === 1 ? "1 pessoa" : `${pessoas} pessoas`}
+          {renomeado && ` · nome original: ${cargo.rotulo_padrao}`}
+          {cargo.conselhos.length > 0 && ` · exige ${cargo.conselhos.join(" ou ")}`}
+        </small>
+        {salvar.isError && <div className="alerta-erro" role="alert">{salvar.error.message}</div>}
+      </div>
+      {(mudou || salvar.isPending) && (
+        <Botao type="submit" className="btn btn-primario btn-pequeno" carregando={salvar.isPending}>Salvar</Botao>
+      )}
+      {renomeado && (
+        <button type="button" className="btn btn-fantasma btn-pequeno" disabled={salvar.isPending}
+          title={`Voltar ao nome original: ${cargo.rotulo_padrao}`}
+          aria-label={`Voltar ao nome original de ${cargo.rotulo}`} onClick={() => salvar.mutate("")}>
+          <RotateCcw size={14} />
+        </button>
+      )}
+    </form>
+  );
+}
+
+/** Para procurar sem ligar para acentos e maiúsculas. */
+function semAcento(texto: string): string {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 /** Os cargos por grupo, na ordem da lista (cada grupo vira um bloco com título no campo de seleção). */
@@ -141,6 +270,15 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
   const [cpf, setCpf] = useState(""); // em branco mantém o atual (que só aparece mascarado)
   const [removerCpf, setRemoverCpf] = useState(false);
   const [senha, setSenha] = useState("");
+  // Senha definida por outra pessoa é provisória: a dona da conta troca no próximo acesso
+  const [exigirTroca, setExigirTroca] = useState(usuario?.trocar_senha ?? true);
+  const registroOriginal: RegistroConselho = {
+    conselho: usuario?.conselho ?? "", numero: usuario?.conselho_numero ?? "", uf: usuario?.conselho_uf ?? "",
+  };
+  const [registro, setRegistro] = useState<RegistroConselho>(registroOriginal);
+  const conselhosDo = (valor: string) => cargos.data?.find((c) => c.valor === valor)?.conselhos ?? [];
+  const aceitos = conselhosDo(cargo);
+  const registroMudou = (["conselho", "numero", "uf"] as const).some((k) => registro[k].trim() !== registroOriginal[k]);
   const [ativo, setAtivo] = useState(usuario?.ativo ?? true);
   const [master, setMaster] = useState(usuario?.perfil === "MASTER");
   const [acesso, setAcesso] = useState<Record<Modulo, Escolha>>(() => {
@@ -149,7 +287,7 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
     if (!usuario && !ehMaster && meus.length) base[meus[0]] = "CLIENTE";
     return base;
   });
-  // Regra: todo operacional (cliente ou admin) da Manutenção também usa o Planner de Ofícios
+  // Regra: todo operacional (cliente ou admin) da Manutenção também usa o módulo Ofícios
   const operacional = acesso.MANUTENCAO === "CLIENTE" || acesso.MANUTENCAO === "ADMIN";
   function mudarAcesso(modulo: Modulo, valor: Escolha) {
     setAcesso((a) => {
@@ -183,7 +321,8 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
       );
       if (!usuario) {
         return criarUsuario({ nome: nome.trim(), login: login.trim(), senha, master, modulos,
-          cargo: cargo || null, matricula: matricula.trim(), ...(cpf.trim() ? { cpf: cpf.trim() } : {}) });
+          cargo: cargo || null, matricula: matricula.trim(), ...(cpf.trim() ? { cpf: cpf.trim() } : {}),
+          ...(registroMudou ? { registro: { ...registro, numero: registro.numero.trim() } } : {}) });
       }
       return atualizarUsuario(usuario.id, {
         ...(contaLiberada
@@ -194,6 +333,8 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
               ...(removerCpf ? { cpf: "" } : cpf.trim() ? { cpf: cpf.trim() } : {}),
               ...(login.trim() !== usuario.login ? { login: login.trim() } : {}),
               ...(senha ? { senha } : {}),
+              ...(registroMudou ? { registro: { ...registro, numero: registro.numero.trim() } } : {}),
+              ...(!ehEu && (senha || exigirTroca !== usuario.trocar_senha) ? { exigir_troca_senha: exigirTroca } : {}),
               ...(ehEu ? {} : { ativo }),
             }
           : {}),
@@ -237,7 +378,10 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
           dica="Identifica a pessoa (lista de usuários e menu) e sai no bloco de assinatura dos documentos. Não dá acesso a nada.">
           {(id) => (
             <select id={id} className="input" value={cargo} disabled={!contaLiberada || cargos.isLoading}
-              onChange={(e) => setCargo(e.target.value)}>
+              onChange={(e) => {
+                setCargo(e.target.value);
+                setRegistro((r) => comConselhoSugerido(r, conselhosDo(e.target.value)));
+              }}>
               <option value="">{cargos.isLoading ? "Carregando…" : "Sem cargo definido"}</option>
               {cargo && cargos.data && !cargos.data.some((c) => c.valor === cargo) && (
                 <option value={cargo}>{usuario?.cargo_rotulo ?? cargo}</option>
@@ -250,6 +394,15 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
             </select>
           )}
         </Campo>
+        <fieldset className="registro-conselho">
+          <legend>Registro no conselho de classe{aceitos.length ? ` · obrigatório (${textoConselhos(aceitos)})` : ""}</legend>
+          <CamposRegistro valor={registro} aoMudar={setRegistro} aceitos={aceitos} desabilitado={!contaLiberada} />
+          <small className="texto-suave">
+            {aceitos.length
+              ? "O cargo exige o registro. Se ficar em branco, a pessoa informa no próximo acesso (antes de usar o sistema)."
+              : "Opcional para este cargo."}
+          </small>
+        </fieldset>
         <div className="grade-2">
           <Campo rotulo="Matrícula / ID">
             {(id) => <input id={id} className="input" maxLength={30} value={matricula} disabled={!contaLiberada}
@@ -273,10 +426,21 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
           {(id) => <input id={id} className="input" required minLength={3} maxLength={60} pattern="[A-Za-z0-9._\-]+"
             value={login} disabled={!contaLiberada} onChange={(e) => setLogin(e.target.value)} />}
         </Campo>
-        <Campo rotulo={usuario ? "Nova senha" : "Senha *"} dica={usuario ? "Deixe em branco para manter a atual." : "Mínimo de 8 caracteres."}>
+        <Campo rotulo={usuario ? "Nova senha" : "Senha provisória *"}
+          dica={usuario ? "Deixe em branco para manter a atual."
+            : "Mínimo de 8 caracteres. A pessoa troca por uma senha dela no primeiro acesso."}>
           {(id) => <input id={id} className="input" type="password" autoComplete="new-password" minLength={8}
-            required={!usuario} value={senha} disabled={!contaLiberada} onChange={(e) => setSenha(e.target.value)} />}
+            required={!usuario} value={senha} disabled={!contaLiberada} onChange={(e) => {
+              if (!senha && e.target.value) setExigirTroca(true); // senha redefinida: provisória, a não ser que desmarque
+              setSenha(e.target.value);
+            }} />}
         </Campo>
+        {usuario && !ehEu && contaLiberada && (
+          <label className="checkbox">
+            <input type="checkbox" checked={exigirTroca} onChange={(e) => setExigirTroca(e.target.checked)} />
+            Pedir uma nova senha no próximo acesso (senha provisória)
+          </label>
+        )}
 
         <fieldset className="acesso-modulos">
           <legend>Acesso aos módulos</legend>
@@ -294,9 +458,9 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
                 dica={
                   ehEu ? "Você não pode mudar o próprio acesso."
                     : m.modulo === "OFICIOS" && operacional && acesso.OFICIOS === "NENHUM"
-                      ? "O operacional da Manutenção recebe acesso de cliente ao Planner automaticamente."
+                      ? "O operacional da Manutenção recebe acesso de cliente aos Ofícios automaticamente."
                     : m.modulo === "OFICIOS" && operacional
-                      ? "Todo operacional da Manutenção usa o Planner (cliente ou administrador)."
+                      ? "Todo operacional da Manutenção usa os Ofícios (cliente ou administrador)."
                     : !meus.includes(m.modulo) ? "Você não administra este módulo."
                     : !editavel(m.modulo) ? "Só o MASTER altera o acesso de administradores."
                     : undefined

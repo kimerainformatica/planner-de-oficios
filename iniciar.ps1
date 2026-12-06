@@ -1,4 +1,4 @@
-# Liga o Planner de Ofícios: MySQL isolado (porta 3307) + sistema (porta 3112).
+# Liga o PLANNER ACQUA: MySQL isolado (porta 3307) + sistema (porta 3112).
 # Use o iniciar.bat (duplo clique). Pode rodar de novo sem problema: o que já estiver ligado é mantido.
 
 $ErrorActionPreference = "Stop"

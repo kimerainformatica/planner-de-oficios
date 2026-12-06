@@ -14,7 +14,7 @@ from app.deps import get_agora, get_hoje
 from app.main import app
 from app.models import EmpresaManutencao, Modulo, Perfil, Usuario, UsuarioModulo
 from app.seguranca import gerar_hash_senha
-from app.services import limite_login, manutencao, modelos_documento, tipos
+from app.services import cargos, limite_login, manutencao, modelos_documento, tipos
 
 HOJE = date(2026, 10, 20)  # terça-feira
 AGORA = datetime(2026, 10, 20, 10, 0)  # terça-feira, 10:00
@@ -34,6 +34,7 @@ def api(tmp_path, estado):
     Sessao = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
     limite_login.limpar()
+    cargos.esquecer_nomes()  # nenhum cargo renomeado por um teste anterior
     with Sessao() as db:
         tipos.semear(db)
         modelos_documento.semear(db)  # ofício e memorando
@@ -47,14 +48,14 @@ def api(tmp_path, estado):
             [
                 Usuario(nome="Master", login="master", senha_hash=gerar_hash_senha("senha-master"),
                         perfil=Perfil.MASTER),
-                # Admin e clientes do Planner de Ofícios (o papel em cada módulo fica em usuario_modulos)
+                # Admin e clientes do módulo Ofícios (o papel em cada módulo fica em usuario_modulos)
                 Usuario(nome="Admin", login="admin", senha_hash=gerar_hash_senha("senha-admin"),
                         modulos=[acesso(Modulo.OFICIOS, Perfil.ADMIN)]),
                 Usuario(nome="Ana", login="ana", senha_hash=gerar_hash_senha("senha-ana"),
                         modulos=[acesso(Modulo.OFICIOS, Perfil.CLIENTE)]),
                 Usuario(nome="Bruno", login="bruno", senha_hash=gerar_hash_senha("senha-bruno"),
                         modulos=[acesso(Modulo.OFICIOS, Perfil.CLIENTE)]),
-                # Operacionais das Manutenções Integradas: pela regra, também são clientes do Planner de Ofícios
+                # Operacionais das Manutenções Integradas: pela regra, também são clientes do módulo Ofícios
                 Usuario(nome="Marta", login="marta", senha_hash=gerar_hash_senha("senha-marta"),
                         modulos=[acesso(Modulo.MANUTENCAO, Perfil.ADMIN), acesso(Modulo.OFICIOS, Perfil.CLIENTE)]),
                 Usuario(nome="Paulo", login="paulo", senha_hash=gerar_hash_senha("senha-paulo"),
@@ -84,6 +85,17 @@ def api(tmp_path, estado):
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+def entrar_pela_primeira_vez(api, login, senha):
+    """Quem foi criado pela API entra com a senha provisória e troca por outra (o primeiro acesso).
+    Devolve o cabeçalho de autorização já com a sessão nova."""
+    r = api.post("/api/auth/login", data={"username": login, "password": senha})
+    assert r.status_code == 200, r.text
+    r = api.post("/api/auth/primeiro-acesso", json={"senha_atual": senha, "senha_nova": f"{senha}-nova"},
+                 headers={"Authorization": f"Bearer {r.json()['access_token']}"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
 def _token(api, login):

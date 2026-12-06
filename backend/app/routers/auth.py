@@ -8,9 +8,10 @@ from sqlalchemy import select
 
 from app.deps import DbDep, SettingsDep, UsuarioDep
 from app.models import Usuario
-from app.schemas import Token, UsuarioOut
-from app.seguranca import criar_token, verificar_senha
-from app.services import limite_login
+from app.schemas import PrimeiroAcesso, RegistroConselho, Token, TrocaSenha, UsuarioOut
+from app.seguranca import criar_token, gerar_hash_senha, verificar_senha
+from app.services import cargos, limite_login
+from app.services.auditoria import Acao, campos_legiveis, registrar
 
 log = logging.getLogger("planner.login")
 
@@ -38,4 +39,88 @@ def login(
 
 @router.get("/me", response_model=UsuarioOut)
 def eu(usuario: UsuarioDep):
+    return usuario
+
+
+def _conferir_senha_atual(usuario: Usuario, senha_atual: str | None) -> None:
+    if not senha_atual or not verificar_senha(senha_atual, usuario.senha_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A senha atual não confere")
+
+
+def _trocar_senha(usuario: Usuario, senha_atual: str | None, senha_nova: str, mudancas: dict) -> None:
+    _conferir_senha_atual(usuario, senha_atual)
+    if verificar_senha(senha_nova, usuario.senha_hash):
+        raise HTTPException(422, "A nova senha precisa ser diferente da atual")
+    usuario.senha_hash = gerar_hash_senha(senha_nova)
+    usuario.trocar_senha = False
+    usuario.sessao_versao += 1  # encerra as outras sessões; quem trocou recebe um token novo
+    mudancas["senha"] = {"de": None, "para": "trocada pela própria pessoa"}
+
+
+def _gravar_registro(usuario: Usuario, registro: RegistroConselho, mudancas: dict) -> None:
+    try:
+        cargos.conferir_para_cargo(usuario.cargo, registro.conselho)
+    except ValueError as erro:
+        raise HTTPException(422, str(erro)) from erro
+    antes = usuario.conselho_registro
+    usuario.conselho, usuario.conselho_numero, usuario.conselho_uf = registro.conselho, registro.numero, registro.uf
+    if usuario.conselho_registro != antes:
+        mudancas["conselho"] = {"de": antes, "para": usuario.conselho_registro}
+
+
+def _salvar(db, usuario: Usuario, mudancas: dict) -> None:
+    if mudancas:
+        registrar(db, usuario, Acao.USUARIO_ALTERADO,
+                  f"Alterou o próprio cadastro: {usuario.nome} ({campos_legiveis(mudancas)})",
+                  ref=f"Usuário {usuario.login}", detalhes=mudancas)
+    db.commit()
+
+
+@router.post("/primeiro-acesso", response_model=Token, summary="Conclui o primeiro acesso")
+def primeiro_acesso(dados: PrimeiroAcesso, usuario: UsuarioDep, db: DbDep, settings: SettingsDep):
+    """Com a senha provisória (criada ou redefinida por um administrador), a pessoa escolhe a própria senha; se o
+    cargo exige registro no conselho (CRO, COREN, CRM…) e o cadastro não tem, informa o registro. Enquanto faltar
+    alguma das duas coisas, o resto da API responde 403. Devolve um token novo (a troca encerra as outras sessões)."""
+    mudancas: dict = {}
+    if usuario.trocar_senha and not dados.senha_nova:
+        raise HTTPException(422, "Escolha a sua nova senha")
+    if usuario.conselho_pendente and not (dados.registro and dados.registro.conselho):
+        exigidos = " ou ".join(cargos.conselhos_exigidos(usuario.cargo))
+        raise HTTPException(422, f"Informe o seu registro no {exigidos}")
+    if dados.senha_nova:
+        _trocar_senha(usuario, dados.senha_atual, dados.senha_nova, mudancas)
+    if dados.registro and dados.registro.conselho:
+        _gravar_registro(usuario, dados.registro, mudancas)
+    _salvar(db, usuario, mudancas)
+    return Token(
+        access_token=criar_token(usuario.id, usuario.perfil.value, usuario.sessao_versao, settings),
+        usuario=UsuarioOut.model_validate(usuario),
+    )
+
+
+@router.post("/senha", response_model=Token, summary="Troca a própria senha")
+def trocar_senha(dados: TrocaSenha, usuario: UsuarioDep, db: DbDep, settings: SettingsDep):
+    """Pede a senha atual. Encerra as sessões abertas em outros computadores e devolve um token novo."""
+    mudancas: dict = {}
+    _trocar_senha(usuario, dados.senha_atual, dados.senha_nova, mudancas)
+    _salvar(db, usuario, mudancas)
+    return Token(
+        access_token=criar_token(usuario.id, usuario.perfil.value, usuario.sessao_versao, settings),
+        usuario=UsuarioOut.model_validate(usuario),
+    )
+
+
+@router.put("/registro", response_model=UsuarioOut, summary="Atualiza o próprio registro no conselho")
+def atualizar_registro(dados: RegistroConselho, usuario: UsuarioDep, db: DbDep):
+    """O registro no conselho de classe (conselho, número e UF). Quem tem um cargo que exige registro não pode
+    apagá-lo; só trocar."""
+    if not dados.conselho and cargos.conselhos_exigidos(usuario.cargo):
+        raise HTTPException(422, "O seu cargo exige o registro no conselho")
+    mudancas: dict = {}
+    if dados.conselho:
+        _gravar_registro(usuario, dados, mudancas)
+    elif usuario.conselho_registro:
+        mudancas["conselho"] = {"de": usuario.conselho_registro, "para": None}
+        usuario.conselho = usuario.conselho_numero = usuario.conselho_uf = None
+    _salvar(db, usuario, mudancas)
     return usuario

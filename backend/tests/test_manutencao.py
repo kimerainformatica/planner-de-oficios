@@ -7,6 +7,7 @@ carla = técnica REALIZA CLIMATIZAÇÃO. "Agora" = terça 20/10/2026 10:00. Praz
 from datetime import date, datetime
 
 from app.services.manutencao import horas_entre, prazo_do_chamado
+from tests.conftest import entrar_pela_primeira_vez
 
 PDF = b"%PDF-1.4 relatorio externo do tecnico"
 
@@ -89,8 +90,7 @@ def test_todo_o_operacional_ve_todos_os_chamados(api, marta, paulo):
     criado = api.post("/api/usuarios", json={"nome": "Olga", "login": "olga", "senha": "12345678",
                                              "modulos": [{"modulo": "MANUTENCAO", "perfil": "CLIENTE"}]}, headers=marta)
     assert criado.status_code == 201
-    olga = {"Authorization": "Bearer " + api.post(
-        "/api/auth/login", data={"username": "olga", "password": "12345678"}).json()["access_token"]}
+    olga = entrar_pela_primeira_vez(api, "olga", "12345678")
     oid = abrir(api, paulo).json()["id"]
     assert api.get("/api/manutencao/chamados", headers=olga).json()["total"] == 1
     assert api.get(f"/api/manutencao/chamados/{oid}", headers=olga).status_code == 200
@@ -352,8 +352,7 @@ def test_admin_do_modulo_cadastra_tecnico_com_empresa(api, marta, admin):
     assert r.status_code == 201
     assert r.json()["modulos"] == [{"modulo": "MANUTENCAO", "perfil": "TECNICO", "empresa_id": ids["REALIZA PREDIAL"],
                                     "empresa_nome": "REALIZA PREDIAL"}]
-    rui = {"Authorization": "Bearer " + api.post(
-        "/api/auth/login", data={"username": "rui", "password": "12345678"}).json()["access_token"]}
+    rui = entrar_pela_primeira_vez(api, "rui", "12345678")
     resumo = api.get("/api/manutencao/resumo", headers=rui).json()
     assert resumo["eh_tecnico"] and resumo["empresa"]["nome"] == "REALIZA PREDIAL"
     ultima = api.get("/api/usuarios", headers=marta).json()
@@ -408,7 +407,7 @@ def test_tempo_de_solucao_apos_o_diagnostico_fica_registrado(api, estado, paulo,
     assert next(e for e in p["por_empresa"] if e["empresa"]["nome"] == "MSI")["media_horas_solucao"] == 48
 
 
-# ---------- solicitação de peças e equipamentos (Planner de Ofícios) ----------
+# ---------- solicitação de peças e equipamentos (módulo Ofícios) ----------
 
 
 PECAS = {"tipo": "PECAS_MANUTENCAO", "numero": "45", "data_oficio": "2026-10-20", "destinatario_tipo": "SES",
@@ -493,7 +492,7 @@ def test_documento_e_andamento_feitos_no_planner_aparecem_no_chamado(api, paulo,
     anexo = c["oficios"][0]["anexos"][0]
     assert (anexo["tipo"], anexo["nome_original"]) == ("OFICIO", "oficio-45.pdf")
     ultimo = c["interacoes"][-1]
-    assert ultimo["tipo"] == "OFICIO" and ultimo["texto"].startswith("Planner de Ofícios · Anexou")
+    assert ultimo["tipo"] == "OFICIO" and ultimo["texto"].startswith("Ofícios · Anexou")
     assert ultimo["autor"]["nome"] == "Paulo"
     # O técnico baixa o documento pelo chamado; a técnica de outra empresa não
     url_anexo = f"/api/manutencao/chamados/{cid}/oficios/anexos/{anexo['id']}"
@@ -510,7 +509,7 @@ def test_documento_e_andamento_feitos_no_planner_aparecem_no_chamado(api, paulo,
     api.patch(f"/api/oficios/{oid}/status", json={"status": "CONFIRMADO", "data_resposta": "2026-10-20"}, headers=admin)
     c = api.get(f"/api/manutencao/chamados/{cid}", headers=paulo).json()
     assert c["oficios"][0]["status"] == "PENDENTE_RECEBIMENTO" and c["oficios_resumo"][0]["status"] == "PENDENTE_RECEBIMENTO"
-    assert c["interacoes"][-1]["texto"].startswith("Planner de Ofícios ·") and c["interacoes"][-1]["autor"]["nome"] == "Admin"
+    assert c["interacoes"][-1]["texto"].startswith("Ofícios ·") and c["interacoes"][-1]["autor"]["nome"] == "Admin"
     assert coluna_do_chamado() == "AGUARDANDO_PECAS"  # respondido, mas ainda não entregue
     api.patch(f"/api/oficios/{oid}/status", json={"status": "RECEBIDO", "data_recebimento": "2026-10-20"}, headers=admin)
     assert coluna_do_chamado() == "AGUARDANDO_DIAGNOSTICO"  # entregue: volta para a etapa em que estava
@@ -552,7 +551,7 @@ def test_operacional_vincula_oficio_que_ja_existe_no_planner(api, paulo, tiago, 
         oid, "70", "PENDENTE_RESPOSTA", True)
     assert c["oficios_pendentes"] == 1
     ultimo = c["interacoes"][-1]
-    assert ultimo["tipo"] == "OFICIO" and "já cadastrado no Planner de Ofícios" in ultimo["texto"]
+    assert ultimo["tipo"] == "OFICIO" and "já cadastrado no módulo Ofícios" in ultimo["texto"]
     assert tipos(c).count("OFICIO") == 1  # o vínculo não é espelhado duas vezes na linha do tempo
 
     # Um ofício fica em um chamado só, e some da lista dos disponíveis
@@ -571,7 +570,7 @@ def test_operacional_vincula_oficio_que_ja_existe_no_planner(api, paulo, tiago, 
     api.post(f"/api/oficios/{oid}/anexos/OFICIO", files={"arquivo": ("oficio-70.pdf", PDF)}, headers=paulo)
     c = api.get(f"/api/manutencao/chamados/{cid}", headers=tiago).json()
     assert c["oficios"][0]["anexos"][0]["nome_original"] == "oficio-70.pdf"
-    assert c["interacoes"][-1]["texto"].startswith("Planner de Ofícios · Anexou")
+    assert c["interacoes"][-1]["texto"].startswith("Ofícios · Anexou")
     assert c["oficios"][0]["pode_desvincular"] is False  # o técnico só acompanha
 
 

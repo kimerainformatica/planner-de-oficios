@@ -164,7 +164,7 @@ def gerar_excel(a: Analise, linhas: list[Linha], filtros: list[str], mostrar_cli
     wb = Workbook()
     resumo = wb.active
     resumo.title = "Resumo"
-    resumo["A1"] = "Planner de Ofícios — Relatório"
+    resumo["A1"] = "PLANNER ACQUA — Relatório de ofícios"
     resumo["A1"].font = Font(bold=True, size=16, color=COR_TEXTO)
     resumo["A2"] = f"Situação em {_data(a.data_referencia)}"
     resumo["A3"] = "Filtros: " + (" · ".join(filtros) if filtros else "nenhum (todos os ofícios)")
@@ -353,7 +353,7 @@ def gerar_pdf(a: Analise, linhas: list[Linha], filtros: list[str], mostrar_clien
     saida = BytesIO()
     pagina = landscape(A4)
     doc = SimpleDocTemplate(saida, pagesize=pagina, leftMargin=14 * mm, rightMargin=14 * mm,
-                            topMargin=14 * mm, bottomMargin=14 * mm, title="Planner de Ofícios — Relatório")
+                            topMargin=14 * mm, bottomMargin=14 * mm, title="PLANNER ACQUA — Relatório de ofícios")
     base = getSampleStyleSheet()
     h1 = ParagraphStyle("h1", parent=base["Title"], fontName="Helvetica-Bold", fontSize=18, alignment=0, spaceAfter=2)
     h2 = ParagraphStyle("h2", parent=base["Heading2"], fontName="Helvetica-Bold", fontSize=12, spaceBefore=4)
@@ -365,7 +365,7 @@ def gerar_pdf(a: Analise, linhas: list[Linha], filtros: list[str], mostrar_clien
     util = pagina[0] - 28 * mm
 
     conteudo: list = [
-        Paragraph("Planner de Ofícios — Relatório", h1),
+        Paragraph("PLANNER ACQUA — Relatório de ofícios", h1),
         Paragraph(f"Situação em {_data(a.data_referencia)} · Filtros: "
                   + (" · ".join(filtros) if filtros else "nenhum (todos os ofícios)"), suave),
         Spacer(1, 5 * mm),
@@ -451,7 +451,7 @@ def gerar_pdf(a: Analise, linhas: list[Linha], filtros: list[str], mostrar_clien
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(_cor(COR_SUAVE))
-        canvas.drawString(14 * mm, 8 * mm, f"Planner de Ofícios · gerado em {_data(a.data_referencia)}")
+        canvas.drawString(14 * mm, 8 * mm, f"PLANNER ACQUA · gerado em {_data(a.data_referencia)}")
         canvas.drawRightString(pagina[0] - 14 * mm, 8 * mm, f"Página {documento.page}")
         canvas.restoreState()
 

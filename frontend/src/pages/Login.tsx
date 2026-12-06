@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, Info } from "lucide-react";
+import { AlertTriangle, ArrowRight, FileSignature, FileText, Info, Wrench } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import logo from "../assets/acqua-logo.svg";
@@ -72,20 +72,16 @@ export function Login() {
         <div className="login-hero-centro">
           <SimboloAnimado />
           <div className="login-hero-texto">
-            <h2>Planner de Ofícios</h2>
-            <p>Cadastro, prazos e entregas dos ofícios em um só lugar.</p>
+            <h2>PLANNER ACQUA</h2>
+            <p>Ofícios, manutenções e documentos da unidade, num só lugar.</p>
           </div>
         </div>
-        <div className="login-caminho" aria-hidden>
-          <div className="trilha">
-            <span />
-          </div>
-          <div className="login-etapas">
-            <span>Cadastro</span>
-            <span>Resposta</span>
-            <span>Entrega</span>
-          </div>
-        </div>
+        {/* Os três módulos, como na Visão Clínica: o que se faz aqui, à vista antes de entrar */}
+        <ul className="login-pontos">
+          <li><FileText size={15} aria-hidden /> Ofícios: cadastro, prazos de resposta e entregas</li>
+          <li><Wrench size={15} aria-hidden /> Manutenções Integradas: chamados e preventivas</li>
+          <li><FileSignature size={15} aria-hidden /> Documentos: ofícios, memorandos, assinatura e acervo</li>
+        </ul>
         <div className="ondas" aria-hidden>
           {["o1", "o2", "o3"].map((o) => (
             <svg key={o} className={`onda ${o}`} viewBox="0 0 2880 120" preserveAspectRatio="none">
@@ -103,7 +99,7 @@ export function Login() {
           <div className="login-marca">
             <img src={logo} alt="Instituto ACQUA" />
             <div>
-              <h1>Acesse o Planner</h1>
+              <h1>Acesse o PLANNER ACQUA</h1>
               <p className="texto-suave">Entre com seu usuário</p>
             </div>
           </div>
@@ -153,7 +149,7 @@ export function Login() {
           </button>
         </form>
         <p className="login-rodape texto-suave">
-          Instituto ACQUA · {unidade?.nome ?? "Planner de Ofícios"}
+          Instituto ACQUA · {unidade?.nome ?? "PLANNER ACQUA"}
           {unidade?.descricao && <><br />{unidade.descricao}</>}
         </p>
       </section>

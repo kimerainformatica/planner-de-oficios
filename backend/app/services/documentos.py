@@ -213,7 +213,7 @@ def pendencias_para_emitir(doc: Documento) -> list[str]:
     if estrutura == EstruturaDocumento.EXTERNO and not (doc.dest_nome or "").strip():
         faltas.append("o nome do destinatário")
     if doc.tipo == TIPO_OFICIO and doc.registrar_no_planner and not doc.oficio_tipo:
-        faltas.append("o tipo de ofício (para o cadastro no Planner)")
+        faltas.append("o tipo de ofício (para o cadastro nos Ofícios)")
     if estrutura == EstruturaDocumento.INTERNO:
         if not (doc.de or "").strip():
             faltas.append("o setor de origem (De)")
@@ -1052,7 +1052,7 @@ def _desenhar_pagina(doc: Documento, settings: Settings, url_verificacao: str | 
                 desenho.add(qr)
                 renderPDF.draw(desenho, c, margem - 0.15 * cm, 0.55 * cm)
                 x += 1.6 * cm
-            linhas = [f"Documento emitido pelo Planner de Ofícios em {doc.emitido_em:%d/%m/%Y às %H:%M}.",
+            linhas = [f"Documento emitido pelo PLANNER ACQUA em {doc.emitido_em:%d/%m/%Y às %H:%M}.",
                       f"Código de verificação: {doc.codigo}"]
             if url_verificacao:
                 linhas.append(f"Confira a autenticidade em {url_verificacao}")
@@ -1083,7 +1083,7 @@ def _gerar_controlado(doc: Documento, settings: Settings, hoje: date, url_verifi
         for _ in range(2):
             saida = BytesIO()
             pdf = BaseDocTemplate(saida, pagesize=tamanho, title=doc.titulo, author=doc.elaborador_nome,
-                                  subject=doc.assunto, creator="Planner de Ofícios")
+                                  subject=doc.assunto, creator="PLANNER ACQUA")
             quadro = Frame(margem, MARGEM_INF, largura_p - 2 * margem, altura_texto, id="texto",
                            leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
             desenho = _desenhar_pagina(doc, settings, url_verificacao, (f, estado, altura_p - topo + 0.35 * cm),
@@ -1107,7 +1107,7 @@ def gerar_pdf(doc: Documento, settings: Settings, hoje: date, url_verificacao: s
     if estrutura_de(doc) == EstruturaDocumento.CONTROLADO:
         return _gerar_controlado(doc, settings, hoje, url_verificacao, topo)
     pdf = BaseDocTemplate(saida, pagesize=A4, title=doc.titulo, author=doc.elaborador_nome, subject=doc.assunto,
-                          creator="Planner de Ofícios")
+                          creator="PLANNER ACQUA")
     quadro = Frame(MARGEM_LAT, MARGEM_INF, L - 2 * MARGEM_LAT, A - topo - MARGEM_INF, id="texto",
                    leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     pdf.addPageTemplates([PageTemplate(id="p", frames=[quadro],
