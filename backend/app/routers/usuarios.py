@@ -11,9 +11,9 @@ Quem pode o quê:
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
-from app.deps import DbDep, GestorDep
-from app.models import EmpresaManutencao, Modulo, Perfil, Usuario, UsuarioModulo
-from app.schemas import CargoOut, UsuarioAtualizar, UsuarioCriar, UsuarioOut
+from app.deps import DbDep, GestorDep, MasterDep
+from app.models import CargoNome, EmpresaManutencao, Modulo, Perfil, Usuario, UsuarioModulo
+from app.schemas import CargoOut, CargoRenomear, UsuarioAtualizar, UsuarioCriar, UsuarioOut
 from app.seguranca import gerar_hash_senha
 from app.services import cargos
 from app.services.auditoria import Acao, campos_legiveis, diferencas, registrar
@@ -139,9 +139,47 @@ def listar(db: DbDep, quem: GestorDep, modulo: Modulo | None = None):
 def listar_cargos(quem: GestorDep):
     """A lista atualizada, na ordem do campo de seleção (cada grupo é um bloco). Quem cadastra usuários (o MASTER e os
     administradores de módulo) a usa no cadastro. O cargo não dá acesso a nada: só identifica a pessoa e diz se o
-    registro no conselho de classe é obrigatório (`conselhos`)."""
-    return [CargoOut(valor=c.valor, rotulo=c.rotulo, grupo=c.grupo, conselhos=list(cargos.conselhos_exigidos(c.valor)))
-            for c in cargos.CARGOS]
+    registro no conselho de classe é obrigatório (`conselhos`). `rotulo` é o nome atual (o MASTER pode renomear) e
+    `rotulo_padrao` o que vem no sistema."""
+    return [_cargo_out(c) for c in cargos.atuais()]
+
+
+def _cargo_out(c: cargos.Cargo) -> CargoOut:
+    return CargoOut(valor=c.valor, rotulo=c.rotulo, rotulo_padrao=cargos.rotulo_padrao(c.valor), grupo=c.grupo,
+                    conselhos=list(cargos.conselhos_exigidos(c.valor)))
+
+
+@router.put("/cargos/{valor}", response_model=CargoOut, summary="Renomeia um cargo (só o MASTER)")
+def renomear_cargo(valor: str, dados: CargoRenomear, db: DbDep, quem: MasterDep):
+    """Muda o nome com que o cargo aparece na lista de usuários, no menu e nos documentos novos. O código não muda:
+    quem tem o cargo continua com ele, e os documentos já emitidos guardam o nome da época. Nome vazio (ou igual ao
+    padrão) volta ao nome que vem no sistema. Dois cargos não podem ter o mesmo nome."""
+    if valor not in cargos.POR_VALOR:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cargo não encontrado")
+    padrao = cargos.rotulo_padrao(valor)
+    try:
+        novo = cargos.limpar_nome(dados.rotulo) if dados.rotulo.strip() else padrao
+    except ValueError as erro:
+        raise HTTPException(422, str(erro)) from None
+    chave = novo.casefold()
+    repetido = next((c for c in cargos.atuais() if c.valor != valor and c.rotulo.casefold() == chave), None)
+    if repetido:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Já existe um cargo com o nome {repetido.rotulo}")
+    antes = cargos.rotulo(valor)
+    if novo != antes:
+        registro = db.get(CargoNome, valor)
+        if novo == padrao:
+            if registro is not None:
+                db.delete(registro)
+        elif registro is None:
+            db.add(CargoNome(valor=valor, rotulo=novo))
+        else:
+            registro.rotulo = novo
+        registrar(db, quem, Acao.CARGO_RENOMEADO, f"Renomeou o cargo {antes} para {novo}", ref=f"Cargo · {novo}",
+                  detalhes={"cargo": {"de": antes, "para": novo}})
+        db.commit()
+        cargos.carregar_nomes(db)
+    return _cargo_out(next(c for c in cargos.atuais() if c.valor == valor))
 
 
 @router.post("", response_model=UsuarioOut, status_code=status.HTTP_201_CREATED)

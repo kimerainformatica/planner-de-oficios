@@ -188,6 +188,55 @@
   font-size: 12px;
 }
 
+/* Nomes dos cargos (só o MASTER): uma linha por cargo, agrupadas como no campo de seleção */
+.cargo-busca {
+  position: relative;
+}
+.cargo-busca svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--texto-suave);
+  pointer-events: none;
+}
+.cargo-busca .input {
+  padding-left: 32px;
+}
+.cargo-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cargo-grupo h3 {
+  margin: 4px 0 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--borda);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--texto-suave);
+}
+.cargo-linha {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.cargo-nome {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.cargo-nome small {
+  font-size: 11.5px;
+}
+.cargo-linha > .btn {
+  margin-top: 4px;
+}
+
 /* ---------- Primeiro acesso (tela cheia, antes de qualquer módulo) ---------- */
 .primeiro-acesso {
   position: relative;

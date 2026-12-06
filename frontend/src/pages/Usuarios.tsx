@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, UserPlus } from "lucide-react";
+import { Briefcase, Pencil, RotateCcw, Search, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { atualizarUsuario, criarUsuario, listarCargos, listarEmpresas, listarUsuarios } from "../api/endpoints";
+import {
+  atualizarUsuario, criarUsuario, listarCargos, listarEmpresas, listarUsuarios, renomearCargo,
+} from "../api/endpoints";
 import { ROTULO_PAPEL_MANUTENCAO } from "../utils/manutencao";
 import { ROTULO_PAPEL_DOCUMENTOS } from "./documentos/comum";
 import { useAuth } from "../auth/AuthContext";
@@ -29,6 +31,7 @@ export function Usuarios() {
   const { usuario: eu, ehMaster } = useAuth();
   const consulta = useQuery({ queryKey: ["usuarios"], queryFn: () => listarUsuarios() });
   const [editando, setEditando] = useState<Usuario | "novo" | null>(null);
+  const [vendoCargos, setVendoCargos] = useState(false);
 
   return (
     <>
@@ -41,9 +44,17 @@ export function Usuarios() {
               : "Você habilita pessoas nos módulos que administra. Administradores e masters são geridos pelo MASTER."}
           </p>
         </div>
-        <button className="btn btn-primario" onClick={() => setEditando("novo")}>
-          <UserPlus size={18} /> Novo usuário
-        </button>
+        <div className="grupo">
+          {ehMaster && (
+            <button className="btn btn-secundario" onClick={() => setVendoCargos(true)}
+              title="Renomear os cargos da lista (só o MASTER)">
+              <Briefcase size={17} /> Cargos
+            </button>
+          )}
+          <button className="btn btn-primario" onClick={() => setEditando("novo")}>
+            <UserPlus size={18} /> Novo usuário
+          </button>
+        </div>
       </header>
 
       {consulta.isPending ? (
@@ -124,8 +135,110 @@ export function Usuarios() {
       {editando && (
         <ModalUsuario usuario={editando === "novo" ? null : editando} aoFechar={() => setEditando(null)} />
       )}
+      {vendoCargos && <ModalCargos usuarios={consulta.data ?? []} aoFechar={() => setVendoCargos(false)} />}
     </>
   );
+}
+
+/** Só o MASTER: muda o nome com que cada cargo aparece (lista, menu, documentos novos). O código fica, então quem
+ * tem o cargo continua com ele; os documentos já emitidos guardam o nome da época. */
+function ModalCargos({ usuarios, aoFechar }: { usuarios: Usuario[]; aoFechar: () => void }) {
+  const cargos = useQuery({ queryKey: ["cargos"], queryFn: listarCargos });
+  const [busca, setBusca] = useState("");
+  const termo = semAcento(busca.trim());
+  const lista = (cargos.data ?? []).filter(
+    (c) => !termo || semAcento(`${c.rotulo} ${c.rotulo_padrao} ${c.grupo}`).includes(termo),
+  );
+  const pessoas = (valor: string) => usuarios.filter((u) => u.cargo === valor).length;
+
+  return (
+    <Modal titulo="Nomes dos cargos" aoFechar={aoFechar}>
+      <div className="formulario">
+        <p className="texto-suave">
+          O nome novo vale na lista de usuários, no menu e nos documentos criados daqui em diante. Quem já tem o cargo
+          continua com ele; os documentos já emitidos mantêm o nome da época.
+        </p>
+        <Campo rotulo="Procurar cargo">
+          {(id) => (
+            <div className="cargo-busca">
+              <Search size={15} aria-hidden />
+              <input id={id} className="input" value={busca} onChange={(e) => setBusca(e.target.value)}
+                placeholder="Ex.: enfermeiro, dentista, informática" />
+            </div>
+          )}
+        </Campo>
+        {cargos.isPending ? (
+          <Carregando />
+        ) : cargos.isError ? (
+          <ErroBox erro={cargos.error} />
+        ) : lista.length === 0 ? (
+          <p className="texto-suave">Nenhum cargo com esse nome.</p>
+        ) : (
+          porGrupo(lista).map(([grupo, itens]) => (
+            <section key={grupo} className="cargo-grupo" aria-label={grupo}>
+              <h3>{grupo}</h3>
+              {itens.map((c) => <LinhaCargo key={`${c.valor}:${c.rotulo}`} cargo={c} pessoas={pessoas(c.valor)} />)}
+            </section>
+          ))
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function LinhaCargo({ cargo, pessoas }: { cargo: CargoUsuario; pessoas: number }) {
+  const { usuario: eu, atualizarEu } = useAuth();
+  const avisar = useToast();
+  const queryClient = useQueryClient();
+  const [nome, setNome] = useState(cargo.rotulo);
+  const mudou = nome.trim().replace(/\s+/g, " ") !== cargo.rotulo;
+  const renomeado = cargo.rotulo !== cargo.rotulo_padrao;
+
+  const salvar = useMutation({
+    mutationFn: (rotulo: string) => renomearCargo(cargo.valor, rotulo),
+    onSuccess: (novo) => {
+      queryClient.setQueryData<CargoUsuario[]>(["cargos"], (lista) =>
+        lista?.map((c) => (c.valor === novo.valor ? novo : c)));
+      queryClient.invalidateQueries({ queryKey: ["usuarios"] });
+      if (eu && eu.cargo === novo.valor) atualizarEu({ ...eu, cargo_rotulo: novo.rotulo });
+      avisar(novo.rotulo === cargo.rotulo ? "Nenhuma mudança." : `Cargo renomeado para ${novo.rotulo}.`);
+    },
+  });
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    if (mudou) salvar.mutate(nome);
+  }
+
+  return (
+    <form className="cargo-linha" onSubmit={enviar}>
+      <div className="cargo-nome">
+        <input className="input" value={nome} maxLength={120} onChange={(e) => setNome(e.target.value)}
+          aria-label={`Nome do cargo ${cargo.rotulo}`} />
+        <small className="texto-suave">
+          {pessoas === 0 ? "Ninguém com este cargo" : pessoas === 1 ? "1 pessoa" : `${pessoas} pessoas`}
+          {renomeado && ` · nome original: ${cargo.rotulo_padrao}`}
+          {cargo.conselhos.length > 0 && ` · exige ${cargo.conselhos.join(" ou ")}`}
+        </small>
+        {salvar.isError && <div className="alerta-erro" role="alert">{salvar.error.message}</div>}
+      </div>
+      {(mudou || salvar.isPending) && (
+        <Botao type="submit" className="btn btn-primario btn-pequeno" carregando={salvar.isPending}>Salvar</Botao>
+      )}
+      {renomeado && (
+        <button type="button" className="btn btn-fantasma btn-pequeno" disabled={salvar.isPending}
+          title={`Voltar ao nome original: ${cargo.rotulo_padrao}`}
+          aria-label={`Voltar ao nome original de ${cargo.rotulo}`} onClick={() => salvar.mutate("")}>
+          <RotateCcw size={14} />
+        </button>
+      )}
+    </form>
+  );
+}
+
+/** Para procurar sem ligar para acentos e maiúsculas. */
+function semAcento(texto: string): string {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 /** Os cargos por grupo, na ordem da lista (cada grupo vira um bloco com título no campo de seleção). */

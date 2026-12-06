@@ -80,9 +80,16 @@ def _validar_cargo(valor: str | None) -> str | None:
 
 class CargoOut(Esquema):
     valor: str  # o código gravado no usuário (não muda nunca)
-    rotulo: str  # o nome mostrado
+    rotulo: str  # o nome mostrado (o dado pelo MASTER ou o padrão)
+    rotulo_padrao: str  # o nome que vem no sistema (para voltar a ele)
     grupo: str  # só organiza o campo de seleção
     conselhos: list[str] = []  # registro obrigatório nesses conselhos (o primeiro é o sugerido); vazio: não exige
+
+
+class CargoRenomear(Esquema):
+    """Nome novo de um cargo (só o MASTER). Vazio volta ao nome padrão."""
+
+    rotulo: str = Field(default="", max_length=200)
 
 
 class RegistroConselho(Esquema):

@@ -158,9 +158,10 @@ O passo a passo completo, com rede, firewall e o MySQL portátil sem administrad
 - **Primeiro acesso e conselho (2.6):** senha provisória com troca obrigatória no primeiro acesso, registro no
   conselho de classe (CRO, COREN, CRM, CRTR) exigido pelos cargos da saúde, *Minha conta* e os cargos com os nomes
   da folha de pagamento. O sistema passa a se chamar **PLANNER ACQUA**, com o visual da Visão Clínica: um menu
-  lateral único para os três módulos, a tela Início, telas mais compactas e carregadas sob demanda.
-- **Banco:** migrações 0011 a 0023.
-- **Testes:** 172 testes da API.
+  lateral único para os três módulos, a tela Início, telas mais compactas e carregadas sob demanda. Na 2.6.1, o
+  MASTER renomeia os cargos da lista.
+- **Banco:** migrações 0011 a 0024.
+- **Testes:** 173 testes da API e 10 fluxos de tela.
 
 O que mudou e como aplicar no servidor está em [docs/ATUALIZACOES.md](docs/ATUALIZACOES.md).
 
@@ -207,8 +208,8 @@ docker-compose.yml    MySQL 8.4 isolado (alternativa com Docker)
 
 ```powershell
 cd backend
-.venv\Scripts\python -m pytest              # API: 172 testes, não precisam do MySQL
-.venv\Scripts\python -m pytest tests_e2e    # telas: 9 fluxos no Edge (compile o front antes)
+.venv\Scripts\python -m pytest              # API: 173 testes, não precisam do MySQL
+.venv\Scripts\python -m pytest tests_e2e    # telas: 10 fluxos no Edge (compile o front antes)
 ```
 
 ## Licença

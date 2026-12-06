@@ -186,7 +186,9 @@ Lista de tudo o que foi feito, filtrável por tipo de atividade e período. Cliq
   e gerência, administrativo, TI, enfermagem e qualidade, atendimento, assistência médica e assistência odontológica)
   ou *Sem cargo definido*. Aparece na lista de
   usuários, embaixo do nome no menu e no bloco de assinatura dos documentos. **Não dá acesso a nada**: o que a pessoa
-  vê e faz vem do acesso aos módulos.
+  vê e faz vem do acesso aos módulos. O **MASTER** pode renomear os cargos no botão **Cargos**, no topo da tela
+  de Usuários: o nome novo vale para todos que têm o cargo e para os documentos criados daqui em diante (os já
+  emitidos mantêm o nome da época); o botão ↺ volta ao nome original.
 - **Registro no conselho de classe:** conselho, número e UF. **Obrigatório** para os cargos da saúde (dentistas,
   ASB e TSB: CRO; enfermagem e coordenação da qualidade: COREN; médico: CRM; técnico em radiologia: CRTR; diretor
   técnico e clínico: CRO, CRM ou COREN). Se o administrador deixar em branco, a pessoa informa no primeiro acesso. A

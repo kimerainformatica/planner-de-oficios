@@ -213,6 +213,10 @@ export const listarUsuarios = (modulo?: Modulo) =>
 /** Cargos da unidade, na ordem do campo de seleção (quem cadastra usuários). */
 export const listarCargos = () => api<CargoUsuario[]>("/usuarios/cargos");
 
+/** Renomeia um cargo (só o MASTER). Nome vazio volta ao padrão. */
+export const renomearCargo = (valor: string, rotulo: string) =>
+  api<CargoUsuario>(`/usuarios/cargos/${encodeURIComponent(valor)}`, { method: "PUT", body: json({ rotulo }) });
+
 export const criarUsuario = (dados: {
   nome: string;
   login: string;

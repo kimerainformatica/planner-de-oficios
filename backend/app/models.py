@@ -207,6 +207,17 @@ class UsuarioModulo(Base):
     empresa: Mapped["EmpresaManutencao | None"] = relationship(lazy="selectin")
 
 
+class CargoNome(Base):
+    """Nome dado pelo MASTER a um cargo da lista (app/services/cargos.py; migração 0024). Sem linha, vale o nome do
+    código. O código (`valor`) é o mesmo gravado em `usuarios.cargo`: renomear não tira o cargo de ninguém."""
+
+    __tablename__ = "cargos_nomes"
+
+    valor: Mapped[str] = mapped_column(String(40), primary_key=True)
+    rotulo: Mapped[str] = mapped_column(String(120))
+    alterado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 # ================= Manutenções Integradas (helpdesk) =================
 
 

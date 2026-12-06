@@ -7,7 +7,8 @@ registro no próximo acesso e só libera depois de informado.
 
 - `valor`: o código gravado em `usuarios.cargo`. Não muda nunca.
 - `rotulo`: o nome mostrado (e impresso na assinatura dos documentos): o nome do cargo como está na folha de
-  pagamento. Pode ser corrigido sem afetar quem já tem o cargo.
+  pagamento. É o nome padrão: o MASTER pode renomear qualquer cargo na tela de Usuários (tabela `cargos_nomes`,
+  migração 0024) sem afetar quem já tem o cargo. Os documentos já emitidos guardam o nome da época.
 - `grupo`: só organiza o campo de seleção (um bloco com título por grupo, na ordem da lista). Não é gravado.
 
 Os cargos de dentista saem do catálogo de especialidades (ESPECIALIDADES), na ordem dele: código `dentista_` + o
@@ -111,12 +112,56 @@ if len(POR_VALOR) != len(CARGOS) or any(len(c.valor) > TAMANHO for c in CARGOS):
     raise RuntimeError("Cargos: código repetido ou com mais de 40 caracteres")
 
 
+# ---------- Nomes dados pelo MASTER (tabela cargos_nomes) ----------
+
+TAMANHO_NOME = 120  # cargo_nome.rotulo e o cargo impresso nos documentos (elaborador_cargo, validador_cargo)
+
+# código → nome dado pelo MASTER. Recarregado do banco a cada requisição autenticada (deps.usuario_atual) e depois de
+# cada renomeação: uma consulta pequena, e o nome certo mesmo com mais de um processo servindo a API.
+_NOMES: dict[str, str] = {}
+
+
+def carregar_nomes(db) -> None:
+    from app.models import CargoNome  # app.models usa este módulo
+
+    global _NOMES
+    _NOMES = {valor: nome for valor, nome in db.query(CargoNome.valor, CargoNome.rotulo) if valor in POR_VALOR}
+
+
+def esquecer_nomes() -> None:
+    """Volta aos nomes padrão (testes)."""
+    global _NOMES
+    _NOMES = {}
+
+
+def rotulo_padrao(valor: str) -> str:
+    return POR_VALOR[valor].rotulo
+
+
+def atuais() -> list[Cargo]:
+    """A lista na ordem do campo de seleção, com o nome atual de cada cargo."""
+    return [Cargo(c.valor, _NOMES.get(c.valor, c.rotulo), c.grupo) for c in CARGOS]
+
+
+def limpar_nome(texto: str) -> str:
+    """Para gravar um nome novo: sem espaços sobrando; recusa vazio e comprido demais."""
+    nome = re.sub(r"\s+", " ", texto or "").strip()
+    if len(nome) < 2:
+        raise ValueError("Informe o nome do cargo")
+    if len(nome) > TAMANHO_NOME:
+        raise ValueError(f"O nome do cargo tem no máximo {TAMANHO_NOME} caracteres")
+    return nome
+
+
 def rotulo(valor: str | None) -> str | None:
-    """O nome do cargo (None sem cargo). Um código fora da lista aparece como está, para não sumir da tela."""
+    """O nome do cargo (None sem cargo): o dado pelo MASTER ou o padrão. Um código fora da lista aparece como está,
+    para não sumir da tela."""
     if not valor:
         return None
     cargo = POR_VALOR.get(valor)
-    return cargo.rotulo if cargo else valor
+    if cargo is None:
+        return valor
+    return _NOMES.get(valor, cargo.rotulo)
 
 
 def validar(valor: str | None) -> str | None:
@@ -249,7 +294,7 @@ def do_texto(texto: str | None) -> str | None:
     palavras = _palavras(texto)
     junto = "".join(sorted(palavras))
     for cargo in CARGOS:
-        candidatas = {_palavras(cargo.rotulo), _palavras(cargo.valor.replace("_", " "))}
+        candidatas = {_palavras(cargo.rotulo), _palavras(rotulo(cargo.valor)), _palavras(cargo.valor.replace("_", " "))}
         sigla = re.search(r"\(([^)]{2,})\)", cargo.rotulo)  # "Auxiliar em Saúde Bucal (ASB)"
         if sigla:
             candidatas |= {_palavras(sigla.group(1)), _palavras(cargo.rotulo[:sigla.start()])}

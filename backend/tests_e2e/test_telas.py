@@ -135,6 +135,25 @@ def test_tipo_novo_aparece_no_cadastro_e_pode_ser_desativado(admin: Page, servid
     expect(admin.get_by_label("Tipo de ofício *").locator("option", has_text="Medicamentos E2E")).to_have_count(0)
 
 
+def test_master_renomeia_um_cargo(admin: Page, servidor):
+    admin.goto(f"{servidor}/usuarios")
+    admin.get_by_role("button", name="Cargos").click()
+    janela = admin.get_by_role("dialog", name="Nomes dos cargos")
+    janela.get_by_label("Procurar cargo").fill("operacional")
+    campo = janela.get_by_label("Nome do cargo Analista Operacional")
+    campo.fill("Analista de Operações E2E")
+    campo.locator("xpath=ancestor::form").get_by_role("button", name="Salvar").click()
+    expect(admin.get_by_text("Cargo renomeado para Analista de Operações E2E.")).to_be_visible()
+    expect(janela.get_by_text("nome original: Analista Operacional")).to_be_visible()
+    janela.get_by_role("button", name="Voltar ao nome original de Analista de Operações E2E").click()
+    expect(janela.get_by_label("Nome do cargo Analista Operacional")).to_have_value("Analista Operacional")
+
+    # o campo de seleção do cadastro usa a mesma lista
+    admin.keyboard.press("Escape")
+    admin.get_by_role("button", name="Novo usuário").click()
+    expect(admin.get_by_label("Cargo", exact=True).locator("option", has_text="Analista Operacional")).to_have_count(1)
+
+
 # ---------- segurança ----------
 
 

@@ -4,6 +4,7 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 
 | Versão | Data | Ramo | Resumo |
 |---|---|---|---|
+| 2.6.1 | 06/12/2026 | `main` | O MASTER renomeia os cargos da lista (tela Usuários → Cargos) |
 | 2.6 | 06/12/2026 | `main` | Senha provisória com troca obrigatória no primeiro acesso, registro no conselho de classe (CRO, COREN, CRM…) para os cargos da saúde e cargos com os nomes da folha de pagamento; o sistema passa a se chamar PLANNER ACQUA, com o visual da Visão Clínica |
 | 2.5 | 05/12/2026 | `main` | Acervo da Qualidade (controle de documentos ONA, lista mestra, busca no texto e OCR), os documentos do acervo construídos no app e os cargos da unidade |
 | 2.4 | 25/11/2026 | `feature/2.4-planner-de-documentos` | Planner de documentos: modelos da instituição, assinatura escolhida em cada documento, pastas, prazos com alerta, etapas e quadro |
@@ -13,6 +14,36 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 | 2.0 | 13/11/2026 | `feature/modulos-manutencao-clinica` | Módulos, Manutenção Clínica (helpdesk) e solicitação de peças integrada ao Planner |
 | 1.1 | 04/11/2026 | `main` | Documentação dos recursos de servidor e do custo de cada visual |
 | 1.0 | 26/10/2026 | `main` | Planner de Ofícios: sistema, testes e documentação |
+
+## 2.6.1 · Nomes dos cargos editáveis pelo MASTER
+
+### O que mudou
+
+- **Renomear cargos:** em **Usuários**, o MASTER tem o botão **Cargos**, com a lista agrupada como no campo de
+  seleção, uma busca e, em cada cargo, o nome editável, quantas pessoas o têm e o conselho que ele exige. O nome novo
+  vale na lista de usuários, no menu e nos documentos criados daqui em diante; o código do cargo não muda, então quem
+  tem o cargo continua com ele, e os documentos já emitidos mantêm o nome da época. O botão ↺ volta ao nome original.
+  Dois cargos não podem ter o mesmo nome, e cada renomeação fica no histórico de atividades (*Cargo renomeado*).
+- Os administradores de módulo continuam escolhendo o cargo no cadastro, já com os nomes novos, mas não renomeiam.
+
+### Banco de dados
+
+| Migração | O que faz |
+|---|---|
+| `0024_nomes_dos_cargos` | Tabela `cargos_nomes` (código do cargo → nome dado pelo MASTER). Sem linha, vale o nome padrão |
+
+### Como aplicar no servidor
+
+1. Faça o **backup do banco**.
+2. Atualize o código e, em `backend`, rode `alembic upgrade head`. Confira com `alembic current`: deve mostrar
+   `0024 (head)`.
+3. Gere as telas (`npm run build` em `frontend`) e reinicie o sistema.
+
+### Testes
+
+- **API:** renomear (nome novo na lista, no cadastro, no menu e nos documentos novos; o documento já feito mantém o
+  da época), só o MASTER, nome repetido, curto ou comprido demais, cargo inexistente e a volta ao nome padrão.
+- **Tela:** o MASTER renomeia um cargo, vê o nome original e volta a ele.
 
 ## 2.6 · Primeiro acesso, registro no conselho, cargos com os nomes reais e PLANNER ACQUA
 

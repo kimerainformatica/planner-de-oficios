@@ -22,9 +22,11 @@ def test_lista_de_cargos(api, master, admin, ana):
     lista = r.json()
     assert len(lista) == 41
     assert list(dict.fromkeys(c["grupo"] for c in lista)) == GRUPOS  # na ordem, cada grupo num bloco só
-    assert lista[0] == {"valor": "diretor", "rotulo": "Diretor(a)", "grupo": "Direção e gerência", "conselhos": []}
+    assert lista[0] == {"valor": "diretor", "rotulo": "Diretor(a)", "rotulo_padrao": "Diretor(a)",
+                        "grupo": "Direção e gerência", "conselhos": []}
     assert {"valor": "dentista_clinica_geral", "rotulo": "Cirurgião(ã)-Dentista – Clínica Geral",
-            "grupo": "Assistência odontológica", "conselhos": ["CRO"]} in lista
+            "rotulo_padrao": "Cirurgião(ã)-Dentista – Clínica Geral", "grupo": "Assistência odontológica",
+            "conselhos": ["CRO"]} in lista
     por_valor = {c["valor"]: c for c in lista}
     assert por_valor["enfermeiro"]["conselhos"] == ["COREN"]
     assert por_valor["medico"]["conselhos"] == ["CRM"]
@@ -113,6 +115,51 @@ def test_registro_no_conselho_no_cadastro(api, master):
     assert r["conselho_registro"] is None and r["conselho_pendente"] is True  # os três vazios apagam
     historico = api.get("/api/auditoria", params={"acao": "USUARIO_ALTERADO"}, headers=master).text
     assert "CRM-MA 9876" in historico and "registro no conselho" in historico
+
+
+def test_master_renomeia_um_cargo(api, master, admin, ana):
+    """O MASTER muda o nome; o código fica, então quem tem o cargo continua com ele, já com o nome novo."""
+    ana_id = _id(api, master, "ana")
+    acesso = {"modulos": [{"modulo": "OFICIOS", "perfil": "CLIENTE"}, {"modulo": "DOCUMENTOS", "perfil": "CLIENTE"}]}
+    api.patch(f"/api/usuarios/{ana_id}", json={"cargo": "analista_operacional", **acesso}, headers=master)
+    antigo = api.post("/api/documentos", json={"tipo": "MEMORANDO"}, headers=_entrar(api, "ana")).json()
+
+    rota = "/api/usuarios/cargos/analista_operacional"
+    r = api.put(rota, json={"rotulo": "  Analista   de Operações "}, headers=master)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"valor": "analista_operacional", "rotulo": "Analista de Operações",
+                        "rotulo_padrao": "Analista Operacional", "grupo": "Administrativo", "conselhos": []}
+    por_valor = {c["valor"]: c for c in api.get("/api/usuarios/cargos", headers=admin).json()}
+    assert por_valor["analista_operacional"]["rotulo"] == "Analista de Operações"
+    usuario = next(u for u in api.get("/api/usuarios", headers=master).json() if u["id"] == ana_id)
+    assert (usuario["cargo"], usuario["cargo_rotulo"]) == ("analista_operacional", "Analista de Operações")
+    ana = _entrar(api, "ana")
+    assert api.get("/api/auth/me", headers=ana).json()["cargo_rotulo"] == "Analista de Operações"
+    # documento novo leva o nome novo; o já criado guarda o da época
+    assert api.post("/api/documentos", json={"tipo": "MEMORANDO"}, headers=ana).json()["elaborador_cargo"] == \
+        "Analista de Operações"
+    assert api.get(f"/api/documentos/{antigo['id']}", headers=ana).json()["elaborador_cargo"] == "Analista Operacional"
+    # o nome novo também vale para converter texto escrito à mão
+    assert cargos.do_texto("Analista de Operações") == "analista_operacional"
+
+    historico = api.get("/api/auditoria", params={"acao": "CARGO_RENOMEADO"}, headers=master).text
+    assert "Analista Operacional" in historico and "Analista de Operações" in historico
+
+    # só o MASTER; nome repetido, vazio demais ou comprido demais é recusado; cargo fora da lista não existe
+    assert api.put(rota, json={"rotulo": "Outro"}, headers=admin).status_code == 403
+    assert api.put(rota, json={"rotulo": "Outro"}, headers=ana).status_code == 403
+    r = api.put(rota, json={"rotulo": "recepcionista"}, headers=master)
+    assert r.status_code == 409 and "Recepcionista" in r.text
+    assert api.put(rota, json={"rotulo": "x"}, headers=master).status_code == 422
+    assert api.put(rota, json={"rotulo": "x" * 121}, headers=master).status_code == 422
+    assert api.put("/api/usuarios/cargos/secretaria", json={"rotulo": "Secretária"}, headers=master).status_code == 404
+
+    # vazio (ou o próprio nome padrão) volta ao padrão
+    r = api.put(rota, json={"rotulo": ""}, headers=master)
+    assert r.status_code == 200 and r.json()["rotulo"] == "Analista Operacional"
+    assert api.put(rota, json={"rotulo": "Analista X"}, headers=master).json()["rotulo"] == "Analista X"
+    assert api.put(rota, json={"rotulo": "Analista Operacional"}, headers=master).json()["rotulo"] == \
+        "Analista Operacional"
 
 
 def test_cargo_nao_da_acesso(api, master):

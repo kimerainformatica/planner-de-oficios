@@ -69,8 +69,10 @@ export interface Usuario {
 export interface CargoUsuario {
   /** Código gravado no usuário */
   valor: string;
-  /** Nome mostrado */
+  /** Nome mostrado (o dado pelo MASTER ou o padrão) */
   rotulo: string;
+  /** Nome que vem no sistema (o MASTER pode voltar a ele) */
+  rotulo_padrao: string;
   /** Só organiza o campo de seleção (um bloco por grupo) */
   grupo: string;
   /** Registro obrigatório nesses conselhos (o primeiro é o sugerido); vazio: não exige */

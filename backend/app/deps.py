@@ -9,6 +9,7 @@ from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import Modulo, Perfil, Usuario
 from app.seguranca import ler_token
+from app.services import cargos
 from app.services.modulos import eh_gestor, nome_modulo
 from app.services.prazos import Calendario
 
@@ -54,6 +55,7 @@ def usuario_atual(
             "Sessão inválida ou expirada",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    cargos.carregar_nomes(db)  # os nomes que o MASTER deu aos cargos (lista, menu, documentos)
     # Senha provisória ou registro no conselho faltando: o resto do sistema espera o primeiro acesso ser concluído
     if usuario.primeiro_acesso_pendente and request.url.path not in ROTAS_DO_PRIMEIRO_ACESSO:
         raise HTTPException(

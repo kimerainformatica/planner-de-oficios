@@ -44,7 +44,8 @@ e é preciso ter acesso a esse módulo (senão, `403`). As rotas `/api/manutenca
 | GET | `/api/usuarios` | gestor | Lista os usuários (o master vê todos; o admin vê quem usa os módulos que ele administra). `?modulo=OFICIOS` filtra por quem tem acesso ao módulo |
 | POST | `/api/usuarios` | gestor | Cria um usuário já habilitado nos módulos (`modulos`: lista de `{modulo, perfil}`). Só o master cria administradores e masters (`master: true`) |
 | PATCH | `/api/usuarios/{id}` | gestor | Altera nome, login, situação, senha, `master`, `registro`, `exigir_troca_senha` ou o acesso (`modulos`). Trocar a senha encerra as sessões da pessoa e a torna provisória |
-| GET | `/api/usuarios/cargos` | gestor | Cargos da unidade na ordem do campo de seleção: `valor` (código gravado em `cargo`), `rotulo`, `grupo` e `conselhos` (os conselhos exigidos; vazio: não exige) |
+| GET | `/api/usuarios/cargos` | gestor | Cargos da unidade na ordem do campo de seleção: `valor` (código gravado em `cargo`), `rotulo` (o nome atual), `rotulo_padrao`, `grupo` e `conselhos` (os conselhos exigidos; vazio: não exige) |
+| PUT | `/api/usuarios/cargos/{valor}` | master | Renomeia o cargo `{rotulo}` (2 a 120 caracteres; vazio volta ao padrão). Nome de outro cargo dá `409`; cargo fora da lista, `404`. O código não muda; os documentos já emitidos mantêm o nome da época |
 
 **Cargo** (`cargo` em `POST` e `PATCH /api/usuarios`): um `valor` da lista é gravado; vazio ou `null` apaga; ausente
 (no `PATCH`) mantém; qualquer outro valor dá `422` "Cargo inválido". `UsuarioOut` traz `cargo` (o código) e

@@ -92,6 +92,7 @@ export const ROTULO_ACAO: Record<string, string> = {
   OFICIO_EXCLUIDO: "Ofício excluído",
   USUARIO_CRIADO: "Usuário criado",
   USUARIO_ALTERADO: "Usuário alterado",
+  CARGO_RENOMEADO: "Cargo renomeado",
   FERIADO_CRIADO: "Feriado cadastrado",
   FERIADO_EXCLUIDO: "Feriado removido",
   DOCUMENTO_EMITIDO: "Documento emitido",

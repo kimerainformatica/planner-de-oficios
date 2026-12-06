@@ -62,7 +62,7 @@ flowchart LR
 | `acervo.py` | Acervo: ficha lida do nome e do cabeçalho, texto para a busca (pypdf, docx, xlsx e OCR), versões, lista mestra e a entrada do documento controlado emitido |
 | `ocr.py` | OCR do Windows em português (pywinrt + pypdfium2), opcional: preto e branco (Otsu) e leitura linha a linha |
 | `construcao.py` | Lê Word, Excel, PDF e digitalizado e monta o texto do documento controlado (seções, tabelas, figuras, capa e histórico); classifica cada arquivo (documento, formulário ou arquivo) e cria o rascunho |
-| `cargos.py` | Cargos da unidade (código, nome da folha de pagamento e grupo), o catálogo de especialidades dos dentistas, o conselho de classe que cada cargo exige (validação e texto do registro) e a conversão do cargo escrito à mão |
+| `cargos.py` | Cargos da unidade (código, nome da folha de pagamento e grupo; o nome que o MASTER der, guardado em `cargos_nomes`, vale no lugar dele), o catálogo de especialidades dos dentistas, o conselho de classe que cada cargo exige (validação e texto do registro) e a conversão do cargo escrito à mão |
 | `assinatura_govbr.py` | Confere os PDFs assinados no GOV.BR (pyHanko): mesmo documento, assinatura íntegra e certificado da cadeia em `backend/certificados/`, sem internet |
 
 ## Módulos
@@ -230,6 +230,7 @@ Decisões importantes:
 | 0021 | Acervo: `acervo_arquivos` (com `ocr`) e `documentos_imagens`; `modelos_documento.capa`; `documentos.acervo_origem_id` e o corpo em `MEDIUMTEXT` |
 | 0022 | Cargos: `usuarios.cargo` passa a ser o código do cargo (40 caracteres); o texto antigo é convertido |
 | 0023 | Primeiro acesso: `usuarios.trocar_senha` e o registro no conselho (`conselho`, `conselho_numero`, `conselho_uf`) |
+| 0024 | Nomes dos cargos: `cargos_nomes` (código → nome dado pelo MASTER; sem linha, vale o padrão) |
 
 ## Segurança
 
