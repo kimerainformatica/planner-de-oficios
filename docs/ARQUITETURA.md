@@ -1,6 +1,6 @@
 # Arquitetura
 
-Visão técnica do Planner de Ofícios: como as partes se encaixam, onde fica cada regra e por quê.
+Visão técnica do PLANNER ACQUA: como as partes se encaixam, onde fica cada regra e por quê.
 
 ## Visão geral
 
@@ -62,12 +62,12 @@ flowchart LR
 | `acervo.py` | Acervo: ficha lida do nome e do cabeçalho, texto para a busca (pypdf, docx, xlsx e OCR), versões, lista mestra e a entrada do documento controlado emitido |
 | `ocr.py` | OCR do Windows em português (pywinrt + pypdfium2), opcional: preto e branco (Otsu) e leitura linha a linha |
 | `construcao.py` | Lê Word, Excel, PDF e digitalizado e monta o texto do documento controlado (seções, tabelas, figuras, capa e histórico); classifica cada arquivo (documento, formulário ou arquivo) e cria o rascunho |
-| `cargos.py` | Cargos da unidade (código, nome e grupo), o catálogo de especialidades dos dentistas e a conversão do cargo antigo escrito à mão |
+| `cargos.py` | Cargos da unidade (código, nome da folha de pagamento e grupo), o catálogo de especialidades dos dentistas, o conselho de classe que cada cargo exige (validação e texto do registro) e a conversão do cargo escrito à mão |
 | `assinatura_govbr.py` | Confere os PDFs assinados no GOV.BR (pyHanko): mesmo documento, assinatura íntegra e certificado da cadeia em `backend/certificados/`, sem internet |
 
 ## Módulos
 
-A plataforma é uma base de módulos: **Planner de Ofícios** (`OFICIOS`) e **Manutenções Integradas** (`MANUTENCAO`).
+A plataforma é uma base de módulos: **Ofícios** (`OFICIOS`), **Manutenções Integradas** (`MANUTENCAO`) e **Documentos** (`DOCUMENTOS`).
 
 - **Acesso:** `usuario_modulos` guarda o papel (`ADMIN` ou `CLIENTE`) de cada usuário em cada módulo. `usuarios.perfil` é
   global: `MASTER` (acesso total) ou `CLIENTE`. `Usuario.perfil_no(modulo)`, `tem_acesso(modulo)` e `eh_admin_no(modulo)`
@@ -78,17 +78,21 @@ A plataforma é uma base de módulos: **Planner de Ofícios** (`OFICIOS`) e **Ma
   `ACESSO_OFICIOS`, e `AdminDep`/`eh_admin` significam "administrador do Planner".
 - **Gestão de usuários:** `routers/usuarios.py` (regras no cabeçalho do arquivo). `GestorDep` = master ou admin de algum módulo.
 - **Catálogo:** `services/modulos.py` (nome, descrição e rota de cada módulo) e `GET /api/modulos`.
-- **Front-end:** depois do login, `/modulos` mostra o que o usuário pode abrir (com um só módulo, entra direto).
-  O Planner mantém os endereços de sempre (`/`, `/oficios`…); a Manutenção fica em `/manutencao` (`LayoutManutencao`,
-  `pages/manutencao/`). `/usuarios` fica fora dos módulos (`LayoutPortal`).
+- **Front-end:** depois do login, `/modulos` (o Início) mostra o que o usuário pode abrir (com um só módulo, entra
+  direto). Uma casca só (`components/Casca.tsx`) envolve todas as telas: o menu de cada módulo está em
+  `components/menu.tsx` (`useMenu`, `useSistema`, `MODULO_MENU`), e o módulo do menu vem do endereço
+  (`moduloDaRota`). Ofícios mantém os endereços de sempre (`/`, `/oficios`…); Manutenção em `/manutencao`,
+  Documentos em `/documentos`; `/usuarios` e `/conta` são compartilhadas. As telas são carregadas sob demanda
+  (`React.lazy` em `App.tsx`).
 
 ### Criar um módulo novo
 
 1. Acrescente o valor em `Modulo` (`models.py`) e uma migração que amplie o enum `modulo` do banco.
 2. Registre nome, descrição e rota em `CATALOGO` (`services/modulos.py`).
 3. Crie o router com `exige_acesso_ao(Modulo.X)` e registre em `main.py`.
-4. No front-end: `Modulo` (`types.ts`), `MODULOS` (`utils/modulos.ts`), um layout, as rotas em `App.tsx` dentro de
-   `<ComAcesso modulo="X" />` e um ícone em `pages/Modulos.tsx`.
+4. No front-end: `Modulo` (`types.ts`), `MODULOS` (`utils/modulos.ts`), o módulo em `MODULO_MENU` e os grupos em
+   `useMenu` (`components/menu.tsx`), o prefixo em `moduloDaRota` e as rotas em `App.tsx` dentro de
+   `<ComAcesso modulo="X" />`. O Início e o menu passam a mostrá-lo sozinhos.
 
 ## Modelo de dados
 
@@ -225,6 +229,7 @@ Decisões importantes:
 | 0020 | Planner de documentos: `modelos_documento` e `pastas_documento`; `documentos.tipo` passa a ser o código do modelo; `formato`, `pasta_id`, `prazo`, `concluido_em` e `concluido_por_id` |
 | 0021 | Acervo: `acervo_arquivos` (com `ocr`) e `documentos_imagens`; `modelos_documento.capa`; `documentos.acervo_origem_id` e o corpo em `MEDIUMTEXT` |
 | 0022 | Cargos: `usuarios.cargo` passa a ser o código do cargo (40 caracteres); o texto antigo é convertido |
+| 0023 | Primeiro acesso: `usuarios.trocar_senha` e o registro no conselho (`conselho`, `conselho_numero`, `conselho_uf`) |
 
 ## Segurança
 
@@ -246,10 +251,10 @@ Decisões importantes:
 |---|---|
 | `api/` | `client.ts` (fetch com token, erros em português, download de arquivos) e `endpoints.ts` (uma função tipada por rota) |
 | `auth/` | `AuthContext`: login, usuário atual, perfil, saída automática quando o token expira |
-| `components/` | Layout (menu), ícones próprios animados (`Icones.tsx`), gráficos SVG (`graficos.tsx`), campos do ofício, upload, lixeira, seletor de tema, toasts, modal e badges (`ui.tsx`) |
+| `components/` | `Casca` e `menu` (menu lateral único dos módulos), ícones próprios animados (`Icones.tsx`), gráficos SVG (`graficos.tsx`), campos do ofício, upload, lixeira, seletor de tema, toasts, modal e badges (`ui.tsx`) |
 | `pages/` | Uma tela por rota: Login, Painel, Ofícios, Novo ofício, Pedidos de exclusão, Atividades, Usuários, Feriados, Tipos de ofício, Arquivos |
 | `pages/oficio/` | A tela do ofício, dividida em dados, anexos, histórico e janelas (resposta, correção, edição e exclusão) |
-| `styles/` | CSS por assunto: `base` (cores e tipografia), `icones`, `layout`, `componentes`, `oficio`, `painel`, `admin`, `login` |
+| `styles/` | CSS por assunto: `base` (cores e tipografia), `icones`, `layout` (casca e menu), `componentes`, `oficio`, `painel`, `admin`, `login`, `modulos`, `helpdesk`, `documentos` e, por último, `acabamento` (a densidade da Visão Clínica) |
 | `utils/` | Formatação (datas, dias, rótulos), tema, tipos de ofício e download |
 
 - **Dados:** TanStack Query, com cache, revalidação ao voltar para a aba e invalidação após cada alteração.

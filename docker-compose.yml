@@ -1,4 +1,4 @@
-# MySQL isolado para o Planner de Ofícios.
+# MySQL isolado para o PLANNER ACQUA.
 # Sobe com:  docker compose up -d
 # Os dados ficam no volume "mysql_dados" (não somem ao reiniciar o container).
 services:

@@ -19,7 +19,7 @@ type Prazo = keyof typeof PRAZOS;
 /**
  * Planner de documentos: os documentos redigidos no app (de todos os modelos da instituição) em lista ou em quadro
  * por etapa, com filtros por modelo, pasta, etapa e prazo. `?novo=CODIGO` começa um documento do modelo
- * (o Planner de Ofícios usa `?novo=OFICIO`); `?novo=escolher` abre a escolha do modelo.
+ * (o módulo Ofícios usa `?novo=OFICIO`); `?novo=escolher` abre a escolha do modelo.
  */
 export function Documentos() {
   const navegar = useNavigate();

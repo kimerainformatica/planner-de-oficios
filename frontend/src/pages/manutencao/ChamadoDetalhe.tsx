@@ -127,7 +127,7 @@ export function ChamadoDetalhe() {
             <div>
               <h2>Peças e equipamentos</h2>
               <small className="texto-suave">
-                Ofícios do Planner de Ofícios ligados a este chamado: solicitações novas e ofícios que já existiam.
+                Ofícios (módulo Ofícios) ligados a este chamado: solicitações novas e ofícios que já existiam.
               </small>
             </div>
             {c.pode_solicitar_pecas && (
@@ -166,11 +166,11 @@ export function ChamadoDetalhe() {
                       {o.anexos.map((a) => <AnexoDoOficio key={a.id} chamadoId={c.id} anexo={a} />)}
                     </ul>
                   ) : (
-                    <small className="texto-suave">Nenhum documento anexado no Planner ainda.</small>
+                    <small className="texto-suave">Nenhum documento anexado nos Ofícios ainda.</small>
                   )}
                   {temAcessoPlanner && (o.dono_id === usuario?.id || ehAdminPlanner) && (
                     <Link to={`/oficios/${o.id}`} className="link-forte">
-                      {o.anexos.some((a) => a.tipo === "OFICIO") ? "Abrir no Planner de Ofícios" : "Anexar o documento no Planner de Ofícios"}
+                      {o.anexos.some((a) => a.tipo === "OFICIO") ? "Abrir no módulo Ofícios" : "Anexar o documento no módulo Ofícios"}
                     </Link>
                   )}
                   {o.pode_desvincular && (
@@ -359,7 +359,7 @@ function ModalTexto({ titulo, rotulo, obrigatorio, botao, acao, aoFechar, aoSalv
   );
 }
 
-/** Solicitação de peças ou equipamentos: vira um ofício no Planner de Ofícios, ligado a este chamado. */
+/** Solicitação de peças ou equipamentos: vira um ofício no módulo Ofícios, ligado a este chamado. */
 function ModalPecas({ chamado, aoFechar, aoSalvar }: {
   chamado: Detalhe; aoFechar: () => void; aoSalvar: (c: Detalhe) => void;
 }) {
@@ -382,7 +382,7 @@ function ModalPecas({ chamado, aoFechar, aoSalvar }: {
       aoSalvar(c);
       queryClient.invalidateQueries({ queryKey: ["oficios"] });
       queryClient.invalidateQueries({ queryKey: ["manutencao-quadro"] });
-      avisar(`Ofício nº ${numero.trim()} registrado no Planner. Anexe o documento do ofício lá.`);
+      avisar(`Ofício nº ${numero.trim()} registrado nos Ofícios. Anexe o documento do ofício lá.`);
       aoFechar();
     },
   });
@@ -390,8 +390,8 @@ function ModalPecas({ chamado, aoFechar, aoSalvar }: {
     <Modal titulo={`Solicitar peças ou equipamentos · ${chamado.codigo}`} aoFechar={aoFechar}>
       <form className="formulario" onSubmit={(e) => { e.preventDefault(); salvar.mutate(); }}>
         <p className="texto-suave">
-          A solicitação vira um ofício no <strong>Planner de Ofícios</strong>, com o prazo de resposta e de entrega de lá.
-          Depois, <strong>anexe o documento do ofício no Planner</strong>: documentos, resposta e entrega aparecem aqui no
+          A solicitação vira um ofício no <strong>módulo Ofícios</strong>, com o prazo de resposta e de entrega de lá.
+          Depois, <strong>anexe o documento do ofício nos Ofícios</strong>: documentos, resposta e entrega aparecem aqui no
           chamado, que fica em "Aguardando peças" até a entrega.
         </p>
         <div className="grade-2">
@@ -434,7 +434,7 @@ function ModalPecas({ chamado, aoFechar, aoSalvar }: {
         {salvar.isError && <div className="alerta-erro">{salvar.error.message}</div>}
         <div className="acoes-form">
           <button type="button" className="btn btn-secundario" onClick={aoFechar}>Cancelar</button>
-          <Botao type="submit" carregando={salvar.isPending}>Registrar no Planner</Botao>
+          <Botao type="submit" carregando={salvar.isPending}>Registrar nos Ofícios</Botao>
         </div>
       </form>
     </Modal>
@@ -470,7 +470,7 @@ function ModalVincular({ chamado, aoFechar, aoSalvar }: {
     <Modal titulo={`Vincular ofício existente · ${chamado.codigo}`} aoFechar={aoFechar}>
       <div className="formulario">
         <p className="texto-suave">
-          Escolha um ofício <strong>já cadastrado no Planner de Ofícios</strong>. Os documentos, a resposta e a entrega
+          Escolha um ofício <strong>já cadastrado no módulo Ofícios</strong>. Os documentos, a resposta e a entrega
           registrados lá passam a aparecer neste chamado. Cada ofício fica ligado a um chamado só.
         </p>
         <Campo rotulo="Buscar ofício" dica="Número, protocolo, setor ou um trecho da observação.">
@@ -486,7 +486,7 @@ function ModalVincular({ chamado, aoFechar, aoSalvar }: {
           <p className="texto-suave">
             {busca
               ? "Nenhum ofício disponível com essa busca."
-              : "Nenhum ofício disponível: os seus ofícios do Planner já estão ligados a um chamado, ou ainda não há ofícios."}
+              : "Nenhum ofício disponível: os seus ofícios já estão ligados a um chamado, ou ainda não há ofícios."}
           </p>
         ) : (
           <ul className="lista-vincular" aria-label="Ofícios disponíveis">
@@ -539,7 +539,7 @@ function ModalDesvincular({ chamado, oficio, aoFechar, aoSalvar }: {
       <div className="formulario">
         <p>
           O ofício deixa de aparecer no chamado <strong>{chamado.codigo}</strong> e de contar em "Aguardando peças".
-          Ele <strong>continua no Planner de Ofícios</strong>, com os documentos e o andamento, e pode ser vinculado de novo.
+          Ele <strong>continua no módulo Ofícios</strong>, com os documentos e o andamento, e pode ser vinculado de novo.
         </p>
         {desfazer.isError && <div className="alerta-erro">{desfazer.error.message}</div>}
         <div className="acoes-form">

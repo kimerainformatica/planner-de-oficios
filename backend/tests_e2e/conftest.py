@@ -150,12 +150,20 @@ def entrar(page: Page, base: str, login: str = "admin", senha: str | None = None
     page.get_by_label("Usuário").fill(login)
     page.get_by_label("Senha").fill(senha or SENHAS[login])
     page.get_by_role("button", name="Entrar").click()
-    # Quem tem mais de um módulo (o MASTER) passa antes pela escolha do módulo
+    # Senha provisória (conta criada ou redefinida por um administrador): conclui o primeiro acesso com uma nova
     painel = page.get_by_role("heading", name="Painel")
-    cartao = page.locator("a.modulo-cartao", has_text="Planner de Ofícios")
-    expect(painel.or_(cartao)).to_be_visible()
-    if cartao.is_visible():
-        cartao.click()
+    entrar_em = page.get_by_role("link", name="Entrar em Ofícios")
+    primeiro = page.get_by_label("Senha provisória (a que você recebeu) *")
+    expect(painel.or_(entrar_em).or_(primeiro)).to_be_visible()
+    if primeiro.is_visible():
+        primeiro.fill(senha or SENHAS[login])
+        page.get_by_label("Nova senha *", exact=True).fill(f"{senha or SENHAS[login]}-nova")
+        page.get_by_label("Repita a nova senha *").fill(f"{senha or SENHAS[login]}-nova")
+        page.get_by_role("button", name="Salvar e entrar").click()
+        expect(painel.or_(entrar_em)).to_be_visible()
+    # Quem tem mais de um módulo (o MASTER) passa antes pelo Início
+    if entrar_em.is_visible():
+        entrar_em.click()
     expect(painel).to_be_visible()
 
 

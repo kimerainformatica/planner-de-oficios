@@ -1,6 +1,7 @@
 import type {
   AcessoModulo,
   CargoUsuario,
+  RegistroConselho,
   Analise,
   AnexoOficio,
   Anexo,
@@ -63,6 +64,21 @@ export const login = (usuario: string, senha: string) =>
   });
 
 export const eu = () => api<Usuario>("/auth/me");
+
+/** Conclui o primeiro acesso: nova senha (se a atual é provisória) e registro no conselho (se o cargo exige). */
+export const concluirPrimeiroAcesso = (dados: {
+  senha_atual?: string;
+  senha_nova?: string;
+  registro?: RegistroConselho;
+}) => api<Token>("/auth/primeiro-acesso", { method: "POST", body: json(dados) });
+
+/** Troca a própria senha (encerra as outras sessões; devolve um token novo). */
+export const trocarMinhaSenha = (senha_atual: string, senha_nova: string) =>
+  api<Token>("/auth/senha", { method: "POST", body: json({ senha_atual, senha_nova }) });
+
+/** O próprio registro no conselho (os três vazios apagam, se o cargo não exige). */
+export const atualizarMeuRegistro = (registro: RegistroConselho) =>
+  api<Usuario>("/auth/registro", { method: "PUT", body: json(registro) });
 
 // ---------- ofícios ----------
 
@@ -206,6 +222,8 @@ export const criarUsuario = (dados: {
   cargo?: string | null;
   matricula?: string;
   cpf?: string;
+  /** Opcional: se o cargo exige e ficar vazio, a pessoa informa no primeiro acesso */
+  registro?: RegistroConselho;
   modulos: AcessoModulo[];
 }) => api<Usuario>("/usuarios", { method: "POST", body: json(dados) });
 
@@ -360,6 +378,10 @@ export const atualizarUsuario = (
     cargo: string | null;
     matricula: string;
     cpf: string;
+    /** Ausente mantém; os três vazios apagam */
+    registro: RegistroConselho;
+    /** Pede (ou dispensa) a troca da senha no próximo acesso */
+    exigir_troca_senha: boolean;
     modulos: AcessoModulo[];
     ativo: boolean;
   }>,

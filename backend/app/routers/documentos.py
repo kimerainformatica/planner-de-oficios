@@ -1,7 +1,7 @@
 """Documentos: o planner dos documentos da instituição, redigidos no app a partir dos modelos e impressos no modelo da
 unidade.
 
-Módulo próprio (DOCUMENTOS), integrado ao Planner de Ofícios: com "registrar no Planner", o ofício emitido é
+Módulo próprio (DOCUMENTOS), integrado ao módulo Ofícios: com "registrar nos Ofícios", o ofício emitido é
 cadastrado lá em nome de quem elaborou (que precisa usar o Planner).
 Fluxo: rascunho (só quem elaborou edita) → emissão (número, data, código de verificação; o ofício entra no Planner)
 → assinaturas → conclusão (ou cancelamento com motivo). Assinaturas: à mão no papel ou eletrônicas, no app (com a
@@ -468,10 +468,10 @@ def atualizar(documento_id: int, dados: DocumentoAtualizar, db: DbDep, usuario: 
     if valores.get("registrar_no_planner") is None:
         valores.pop("registrar_no_planner", None)
     elif valores["registrar_no_planner"] and doc.tipo != TIPO_OFICIO:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Só o ofício é registrado no Planner de Ofícios")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Só o ofício é registrado no módulo Ofícios")
     elif valores["registrar_no_planner"] and not usuario.tem_acesso(Modulo.OFICIOS):
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                            "Você não usa o Planner de Ofícios: peça o acesso a um administrador para registrar lá")
+                            "Você não usa o módulo Ofícios: peça o acesso a um administrador para registrar lá")
     if valores.get("oficio_tipo"):
         validar_para_oficio(db, valores["oficio_tipo"], doc.oficio_tipo)
     for campo, valor in valores.items():
@@ -556,7 +556,7 @@ def emitir(documento_id: int, request: Request, db: DbDep, usuario: UsuarioDep, 
     integrar = doc.tipo == TIPO_OFICIO and doc.registrar_no_planner
     if integrar and not usuario.tem_acesso(Modulo.OFICIOS):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "Você não usa o Planner de Ofícios: desmarque o registro no Planner ou peça o acesso")
+                            "Você não usa o módulo Ofícios: desmarque o registro nos Ofícios ou peça o acesso")
     controlado = regras.estrutura_de(doc) == EstruturaDocumento.CONTROLADO
     if controlado:
         codigo = acervo.normalizar_codigo(doc.controle["codigo"])
@@ -582,7 +582,7 @@ def emitir(documento_id: int, request: Request, db: DbDep, usuario: UsuarioDep, 
                                 destinatario_tipo=doc.destinatario_tipo, destinatario_setor=doc.destinatario_setor,
                                 observacao=f"Redigido e emitido no app (Documentos). Assunto: {doc.assunto}"[:5000])
         except ValidationError as erro:
-            mensagem = str(erro.errors()[0].get("msg", "Dados do Planner inválidos")).removeprefix("Value error, ")
+            mensagem = str(erro.errors()[0].get("msg", "Dados do ofício inválidos")).removeprefix("Value error, ")
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, mensagem) from None
         oficio = cadastrar_oficio(db, dados, usuario.id, usuario)
         doc.oficio_id = oficio.id

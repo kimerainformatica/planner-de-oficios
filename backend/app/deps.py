@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -38,7 +38,13 @@ def get_calendario() -> Calendario:
 CalendarioDep = Annotated[Calendario, Depends(get_calendario)]
 
 
-def usuario_atual(token: Annotated[str, Depends(oauth2)], db: DbDep, settings: SettingsDep) -> Usuario:
+# Liberadas enquanto o primeiro acesso não foi concluído (senha provisória ou registro no conselho faltando)
+ROTAS_DO_PRIMEIRO_ACESSO = frozenset({"/api/auth/me", "/api/auth/primeiro-acesso"})
+
+
+def usuario_atual(
+    request: Request, token: Annotated[str, Depends(oauth2)], db: DbDep, settings: SettingsDep
+) -> Usuario:
     lido = ler_token(token, settings)
     usuario = db.get(Usuario, lido[0]) if lido else None
     # Sessão aberta antes de uma troca de senha não vale mais
@@ -48,11 +54,20 @@ def usuario_atual(token: Annotated[str, Depends(oauth2)], db: DbDep, settings: S
             "Sessão inválida ou expirada",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    # Senha provisória ou registro no conselho faltando: o resto do sistema espera o primeiro acesso ser concluído
+    if usuario.primeiro_acesso_pendente and request.url.path not in ROTAS_DO_PRIMEIRO_ACESSO:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Conclua o primeiro acesso: troque a senha provisória"
+            + (" e informe o registro no conselho" if usuario.conselho_pendente else "")
+            if usuario.trocar_senha
+            else "Conclua o primeiro acesso: informe o registro no conselho de classe",
+        )
     return usuario
 
 
 def eh_admin(usuario: Usuario) -> bool:
-    """Admin do **Planner de Ofícios** (ADMIN do módulo ou MASTER): vê todos os ofícios e tem os poderes
+    """Admin do **módulo Ofícios** (ADMIN do módulo ou MASTER): vê todos os ofícios e tem os poderes
     administrativos. Os outros módulos têm as próprias checagens (`exige_admin_do`)."""
     return usuario.eh_admin_no(Modulo.OFICIOS)
 
@@ -98,10 +113,10 @@ def exige_master(usuario: Annotated[Usuario, Depends(usuario_atual)]) -> Usuario
     return usuario
 
 
-# Para `APIRouter(dependencies=...)`: todas as rotas do Planner de Ofícios exigem acesso ao módulo
+# Para `APIRouter(dependencies=...)`: todas as rotas do módulo Ofícios exigem acesso ao módulo
 ACESSO_OFICIOS = [Depends(exige_acesso_ao(Modulo.OFICIOS))]
 
 UsuarioDep = Annotated[Usuario, Depends(usuario_atual)]  # qualquer usuário autenticado (sem olhar módulo)
-AdminDep = Annotated[Usuario, Depends(exige_admin)]  # admin do Planner de Ofícios
+AdminDep = Annotated[Usuario, Depends(exige_admin)]  # admin do módulo Ofícios
 MasterDep = Annotated[Usuario, Depends(exige_master)]
 GestorDep = Annotated[Usuario, Depends(exige_gestor)]  # MASTER ou admin de algum módulo

@@ -2,13 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { definirAoExpirar, lerToken, salvarToken } from "../api/client";
 import * as endpoints from "../api/endpoints";
-import type { Modulo, Perfil, Usuario } from "../types";
+import type { Modulo, Perfil, Token, Usuario } from "../types";
 import { ehAdminNo, ehGestor, MODULOS, papelNo, temAcesso } from "../utils/modulos";
 
 interface Auth {
   usuario: Usuario | null;
   carregando: boolean;
-  /** Administrador do **Planner de Ofícios** (ADMIN do módulo ou MASTER). Para os outros módulos: `ehAdminNo`. */
+  /** Administrador do **módulo Ofícios** (ADMIN do módulo ou MASTER). Para os outros módulos: `ehAdminNo`. */
   ehAdmin: boolean;
   ehMaster: boolean;
   /** MASTER ou administrador de algum módulo: acessa a gestão de usuários. */
@@ -18,6 +18,10 @@ interface Auth {
   papelNo: (modulo: Modulo) => Perfil | null;
   ehAdminNo: (modulo: Modulo) => boolean;
   entrar: (login: string, senha: string) => Promise<void>;
+  /** Depois de trocar a senha: a sessão antiga acaba e o token novo passa a valer. */
+  aplicarToken: (token: Token) => void;
+  /** Depois de alterar o próprio cadastro (registro no conselho). */
+  atualizarEu: (usuario: Usuario) => void;
   sair: () => void;
 }
 
@@ -64,6 +68,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  const aplicarToken = useCallback(
+    (token: Token) => {
+      salvarToken(token.access_token);
+      setUsuario(token.usuario);
+      queryClient.clear();
+    },
+    [queryClient],
+  );
+
   const valor = useMemo(
     () => ({
       usuario,
@@ -75,9 +88,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       papelNo: (m: Modulo) => papelNo(usuario, m),
       ehAdminNo: (m: Modulo) => ehAdminNo(usuario, m),
       entrar,
+      aplicarToken,
+      atualizarEu: setUsuario,
       sair,
     }),
-    [usuario, carregando, entrar, sair],
+    [usuario, carregando, entrar, aplicarToken, sair],
   );
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;
 }

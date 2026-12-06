@@ -2,13 +2,13 @@ import type { Modulo, Perfil, Usuario } from "../types";
 
 /** Catálogo dos módulos no front (o nome e a rota vêm também de GET /api/modulos; aqui servem para os formulários). */
 export const MODULOS: { modulo: Modulo; nome: string; rota: string }[] = [
-  { modulo: "OFICIOS", nome: "Planner de Ofícios", rota: "/" },
+  { modulo: "OFICIOS", nome: "Ofícios", rota: "/" },
   { modulo: "MANUTENCAO", nome: "Manutenções Integradas", rota: "/manutencao" },
   { modulo: "DOCUMENTOS", nome: "Documentos", rota: "/documentos" },
 ];
 
 export const NOME_MODULO: Record<Modulo, string> = {
-  OFICIOS: "Planner de Ofícios",
+  OFICIOS: "Ofícios",
   MANUTENCAO: "Manutenções Integradas",
   DOCUMENTOS: "Documentos",
 };

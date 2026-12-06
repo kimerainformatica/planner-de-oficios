@@ -11,7 +11,7 @@ from app.routers import (
 )
 
 app = FastAPI(
-    title="Planner de Ofícios",
+    title="PLANNER ACQUA",
     description="Controle de ofícios com prazos em dias corridos (atenção e crítico: DIAS_ATENCAO e DIAS_CRITICO).",
     version="0.1.0",
 )

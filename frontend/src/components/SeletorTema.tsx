@@ -9,7 +9,8 @@ const OPCOES: { valor: Tema; rotulo: string; dica: string; Icone: typeof Sun }[]
 ];
 
 /** Claro / Escuro / Automático, com uma pílula que desliza até a escolha. "claro" é a versão sobre fundo
- *  claro (tela de login); a do menu lateral fica sobre o verde-petróleo. */
+ *  claro (tela de login); a do menu lateral fica sobre o degradê do menu
+ *  (com o menu recolhido, só os ícones aparecem). */
 export function SeletorTema({ claro = false }: { claro?: boolean }) {
   const [tema, setTema] = useTema();
   const indice = OPCOES.findIndex((o) => o.valor === tema);
@@ -20,8 +21,8 @@ export function SeletorTema({ claro = false }: { claro?: boolean }) {
         <button key={valor} type="button" role="radio" aria-checked={tema === valor} title={dica}
           aria-label={claro ? dica : undefined} className={tema === valor ? "ativo" : ""}
           onClick={() => setTema(valor)}>
-          <Icone size={15} aria-hidden />
-          {rotulo}
+          <Icone size={claro ? 15 : 12} aria-hidden />
+          <span className="tema-texto">{rotulo}</span>
         </button>
       ))}
     </div>

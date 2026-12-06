@@ -33,7 +33,7 @@ export function Verificar() {
           <img src={logo} alt="Instituto ACQUA" />
           <div>
             <h1>Verificação de documento</h1>
-            <p className="texto-suave">Confira se um ofício ou memorando foi emitido pelo Planner de Ofícios e se continua válido.</p>
+            <p className="texto-suave">Confira se um ofício ou memorando foi emitido pelo PLANNER ACQUA e se continua válido.</p>
           </div>
         </header>
 
@@ -67,7 +67,7 @@ export function Verificar() {
             ) : (
               <div className="verificar-resultado bom" role="status">
                 <BadgeCheck size={26} aria-hidden />
-                <div><strong>Documento autêntico.</strong><p>Emitido pelo Planner de Ofícios{v.unidade ? ` (${v.unidade})` : ""} e válido.</p></div>
+                <div><strong>Documento autêntico.</strong><p>Emitido pelo PLANNER ACQUA{v.unidade ? ` (${v.unidade})` : ""} e válido.</p></div>
               </div>
             )}
             <dl className="dados-documento verificar-dados">

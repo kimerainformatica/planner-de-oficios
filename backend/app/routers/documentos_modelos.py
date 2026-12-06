@@ -175,7 +175,7 @@ def alterar_modelo(codigo: Annotated[str, Path(max_length=40)], dados: ModeloAtu
     if modelo.sistema:
         if any(c in valores and valores[c] != getattr(modelo, c) for c in ("estrutura", "digitos")):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                                "O ofício e o memorando mantêm a estrutura e a numeração (a do ofício segue o Planner)")
+                                "O ofício e o memorando mantêm a estrutura e a numeração (a do ofício segue o módulo Ofícios)")
         if valores.get("ativo") is False:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                 "O ofício e o memorando vêm com o sistema e não podem ser desativados")

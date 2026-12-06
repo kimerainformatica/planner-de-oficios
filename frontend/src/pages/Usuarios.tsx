@@ -7,7 +7,8 @@ import { ROTULO_PAPEL_DOCUMENTOS } from "./documentos/comum";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { Botao, Campo, Carregando, ErroBox, Modal } from "../components/ui";
-import type { AcessoModulo, CargoUsuario, Modulo, Perfil, Usuario } from "../types";
+import { CamposRegistro, comConselhoSugerido, textoConselhos } from "../components/CamposRegistro";
+import type { AcessoModulo, CargoUsuario, Modulo, Perfil, RegistroConselho, Usuario } from "../types";
 import { ROTULO_PERFIL } from "../utils/formato";
 import { modulosQueAdministra, MODULOS, podeEditar, podeEditarAcesso, podeGerirConta } from "../utils/modulos";
 
@@ -69,7 +70,10 @@ export function Usuarios() {
                     {u.nome}
                     {u.id === eu?.id && <small className="texto-suave"> (você)</small>}
                   </td>
-                  <td>{u.cargo_rotulo ?? <span className="texto-suave">—</span>}</td>
+                  <td>
+                    {u.cargo_rotulo ?? <span className="texto-suave">—</span>}
+                    {u.conselho_registro && <small className="texto-suave registro-linha">{u.conselho_registro}</small>}
+                  </td>
                   <td>{u.login}</td>
                   <td>
                     <div className="acessos">
@@ -90,7 +94,19 @@ export function Usuarios() {
                       )}
                     </div>
                   </td>
-                  <td>{u.ativo ? "Ativo" : "Inativo"}</td>
+                  <td>
+                    <div className="acessos">
+                      <span>{u.ativo ? "Ativo" : "Inativo"}</span>
+                      {u.ativo && u.trocar_senha && (
+                        <span className="badge badge-alerta" title="Troca a senha no próximo acesso">Senha provisória</span>
+                      )}
+                      {u.ativo && u.conselho_pendente && (
+                        <span className="badge badge-alerta" title="Informa o registro no próximo acesso">
+                          Falta o {textoConselhos(u.conselhos_exigidos)}
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className="num">
                     <button className="btn btn-fantasma btn-pequeno" onClick={() => setEditando(u)}
                       disabled={!podeEditar(eu, u)}
@@ -141,6 +157,15 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
   const [cpf, setCpf] = useState(""); // em branco mantém o atual (que só aparece mascarado)
   const [removerCpf, setRemoverCpf] = useState(false);
   const [senha, setSenha] = useState("");
+  // Senha definida por outra pessoa é provisória: a dona da conta troca no próximo acesso
+  const [exigirTroca, setExigirTroca] = useState(usuario?.trocar_senha ?? true);
+  const registroOriginal: RegistroConselho = {
+    conselho: usuario?.conselho ?? "", numero: usuario?.conselho_numero ?? "", uf: usuario?.conselho_uf ?? "",
+  };
+  const [registro, setRegistro] = useState<RegistroConselho>(registroOriginal);
+  const conselhosDo = (valor: string) => cargos.data?.find((c) => c.valor === valor)?.conselhos ?? [];
+  const aceitos = conselhosDo(cargo);
+  const registroMudou = (["conselho", "numero", "uf"] as const).some((k) => registro[k].trim() !== registroOriginal[k]);
   const [ativo, setAtivo] = useState(usuario?.ativo ?? true);
   const [master, setMaster] = useState(usuario?.perfil === "MASTER");
   const [acesso, setAcesso] = useState<Record<Modulo, Escolha>>(() => {
@@ -149,7 +174,7 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
     if (!usuario && !ehMaster && meus.length) base[meus[0]] = "CLIENTE";
     return base;
   });
-  // Regra: todo operacional (cliente ou admin) da Manutenção também usa o Planner de Ofícios
+  // Regra: todo operacional (cliente ou admin) da Manutenção também usa o módulo Ofícios
   const operacional = acesso.MANUTENCAO === "CLIENTE" || acesso.MANUTENCAO === "ADMIN";
   function mudarAcesso(modulo: Modulo, valor: Escolha) {
     setAcesso((a) => {
@@ -183,7 +208,8 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
       );
       if (!usuario) {
         return criarUsuario({ nome: nome.trim(), login: login.trim(), senha, master, modulos,
-          cargo: cargo || null, matricula: matricula.trim(), ...(cpf.trim() ? { cpf: cpf.trim() } : {}) });
+          cargo: cargo || null, matricula: matricula.trim(), ...(cpf.trim() ? { cpf: cpf.trim() } : {}),
+          ...(registroMudou ? { registro: { ...registro, numero: registro.numero.trim() } } : {}) });
       }
       return atualizarUsuario(usuario.id, {
         ...(contaLiberada
@@ -194,6 +220,8 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
               ...(removerCpf ? { cpf: "" } : cpf.trim() ? { cpf: cpf.trim() } : {}),
               ...(login.trim() !== usuario.login ? { login: login.trim() } : {}),
               ...(senha ? { senha } : {}),
+              ...(registroMudou ? { registro: { ...registro, numero: registro.numero.trim() } } : {}),
+              ...(!ehEu && (senha || exigirTroca !== usuario.trocar_senha) ? { exigir_troca_senha: exigirTroca } : {}),
               ...(ehEu ? {} : { ativo }),
             }
           : {}),
@@ -237,7 +265,10 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
           dica="Identifica a pessoa (lista de usuários e menu) e sai no bloco de assinatura dos documentos. Não dá acesso a nada.">
           {(id) => (
             <select id={id} className="input" value={cargo} disabled={!contaLiberada || cargos.isLoading}
-              onChange={(e) => setCargo(e.target.value)}>
+              onChange={(e) => {
+                setCargo(e.target.value);
+                setRegistro((r) => comConselhoSugerido(r, conselhosDo(e.target.value)));
+              }}>
               <option value="">{cargos.isLoading ? "Carregando…" : "Sem cargo definido"}</option>
               {cargo && cargos.data && !cargos.data.some((c) => c.valor === cargo) && (
                 <option value={cargo}>{usuario?.cargo_rotulo ?? cargo}</option>
@@ -250,6 +281,15 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
             </select>
           )}
         </Campo>
+        <fieldset className="registro-conselho">
+          <legend>Registro no conselho de classe{aceitos.length ? ` · obrigatório (${textoConselhos(aceitos)})` : ""}</legend>
+          <CamposRegistro valor={registro} aoMudar={setRegistro} aceitos={aceitos} desabilitado={!contaLiberada} />
+          <small className="texto-suave">
+            {aceitos.length
+              ? "O cargo exige o registro. Se ficar em branco, a pessoa informa no próximo acesso (antes de usar o sistema)."
+              : "Opcional para este cargo."}
+          </small>
+        </fieldset>
         <div className="grade-2">
           <Campo rotulo="Matrícula / ID">
             {(id) => <input id={id} className="input" maxLength={30} value={matricula} disabled={!contaLiberada}
@@ -273,10 +313,21 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
           {(id) => <input id={id} className="input" required minLength={3} maxLength={60} pattern="[A-Za-z0-9._\-]+"
             value={login} disabled={!contaLiberada} onChange={(e) => setLogin(e.target.value)} />}
         </Campo>
-        <Campo rotulo={usuario ? "Nova senha" : "Senha *"} dica={usuario ? "Deixe em branco para manter a atual." : "Mínimo de 8 caracteres."}>
+        <Campo rotulo={usuario ? "Nova senha" : "Senha provisória *"}
+          dica={usuario ? "Deixe em branco para manter a atual."
+            : "Mínimo de 8 caracteres. A pessoa troca por uma senha dela no primeiro acesso."}>
           {(id) => <input id={id} className="input" type="password" autoComplete="new-password" minLength={8}
-            required={!usuario} value={senha} disabled={!contaLiberada} onChange={(e) => setSenha(e.target.value)} />}
+            required={!usuario} value={senha} disabled={!contaLiberada} onChange={(e) => {
+              if (!senha && e.target.value) setExigirTroca(true); // senha redefinida: provisória, a não ser que desmarque
+              setSenha(e.target.value);
+            }} />}
         </Campo>
+        {usuario && !ehEu && contaLiberada && (
+          <label className="checkbox">
+            <input type="checkbox" checked={exigirTroca} onChange={(e) => setExigirTroca(e.target.checked)} />
+            Pedir uma nova senha no próximo acesso (senha provisória)
+          </label>
+        )}
 
         <fieldset className="acesso-modulos">
           <legend>Acesso aos módulos</legend>
@@ -294,9 +345,9 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
                 dica={
                   ehEu ? "Você não pode mudar o próprio acesso."
                     : m.modulo === "OFICIOS" && operacional && acesso.OFICIOS === "NENHUM"
-                      ? "O operacional da Manutenção recebe acesso de cliente ao Planner automaticamente."
+                      ? "O operacional da Manutenção recebe acesso de cliente aos Ofícios automaticamente."
                     : m.modulo === "OFICIOS" && operacional
-                      ? "Todo operacional da Manutenção usa o Planner (cliente ou administrador)."
+                      ? "Todo operacional da Manutenção usa os Ofícios (cliente ou administrador)."
                     : !meus.includes(m.modulo) ? "Você não administra este módulo."
                     : !editavel(m.modulo) ? "Só o MASTER altera o acesso de administradores."
                     : undefined

@@ -205,7 +205,7 @@ function ModalModelo({ modelo, aoFechar, aoSalvar }: {
 
         <div className="grade-3">
           {!controlado && (
-            <Campo rotulo="Numeração" dica={sistema ? "A do ofício segue o Planner de Ofícios." : "Sequência por pessoa, modelo e ano."}>
+            <Campo rotulo="Numeração" dica={sistema ? "A do ofício segue o módulo Ofícios." : "Sequência por pessoa, modelo e ano."}>
               {(i) => (
                 <select id={i} className="input" value={f.digitos} disabled={sistema}
                   onChange={(e) => muda("digitos")(Number(e.target.value))}>

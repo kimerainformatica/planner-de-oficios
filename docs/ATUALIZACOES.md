@@ -4,6 +4,7 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 
 | Versão | Data | Ramo | Resumo |
 |---|---|---|---|
+| 2.6 | 06/12/2026 | `main` | Senha provisória com troca obrigatória no primeiro acesso, registro no conselho de classe (CRO, COREN, CRM…) para os cargos da saúde e cargos com os nomes da folha de pagamento; o sistema passa a se chamar PLANNER ACQUA, com o visual da Visão Clínica |
 | 2.5 | 05/12/2026 | `main` | Acervo da Qualidade (controle de documentos ONA, lista mestra, busca no texto e OCR), os documentos do acervo construídos no app e os cargos da unidade |
 | 2.4 | 25/11/2026 | `feature/2.4-planner-de-documentos` | Planner de documentos: modelos da instituição, assinatura escolhida em cada documento, pastas, prazos com alerta, etapas e quadro |
 | 2.3 | 20/11/2026 | `feature/2.3-controle-de-tetos` | Módulo Documentos: ofícios e memorandos no modelo da unidade, com assinatura no app (memorandos) e pelo GOV.BR (ofícios), verificação e integração ao Planner |
@@ -12,6 +13,59 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 | 2.0 | 13/11/2026 | `feature/modulos-manutencao-clinica` | Módulos, Manutenção Clínica (helpdesk) e solicitação de peças integrada ao Planner |
 | 1.1 | 04/11/2026 | `main` | Documentação dos recursos de servidor e do custo de cada visual |
 | 1.0 | 26/10/2026 | `main` | Planner de Ofícios: sistema, testes e documentação |
+
+## 2.6 · Primeiro acesso, registro no conselho, cargos com os nomes reais e PLANNER ACQUA
+
+### O que mudou
+
+- **Senha provisória e troca obrigatória:** a senha criada ou redefinida por um administrador é **provisória**. No
+  próximo acesso a pessoa vê a tela **Primeiro acesso** e escolhe uma senha só dela (pede a provisória, a nova e a
+  confirmação) antes de abrir qualquer módulo. Na edição do usuário, o administrador pode marcar ou desmarcar
+  *Pedir uma nova senha no próximo acesso*.
+- **Registro no conselho de classe:** os cargos da saúde exigem o registro (conselho, número e UF):
+  dentistas, ASB e TSB → **CRO**; enfermeiros(as), técnico(a) de enfermagem e coordenação da qualidade → **COREN**;
+  médico(a) → **CRM**; técnico(a) em radiologia → **CRTR**; diretor(a) técnico(a) e clínico(a) → **CRO, CRM ou
+  COREN**. O administrador informa no cadastro; se ficar em branco, a pessoa informa no primeiro acesso. O registro
+  aparece na lista de usuários ("COREN-MA 123456").
+- **Bloqueio no servidor:** enquanto faltar a troca da senha ou o registro, a API só responde à tela de primeiro
+  acesso (o resto devolve `403`), não apenas a tela.
+- **Minha conta:** link novo no menu de todos os módulos. A pessoa troca a própria senha (pedindo a atual; as
+  sessões em outros computadores são encerradas) e mantém o registro no conselho.
+- **Cargos com os nomes da folha de pagamento:** os nomes passam a ser os da folha ("Diretor(a)", "Enfermeiro(a)",
+  "Coordenador(a) de Recursos Humanos", "Gerente Operacional", "Cirurgião(ã)-Dentista – Ortodontia"…). Os códigos
+  não mudaram, então ninguém perde o cargo. Cargos novos: Diretor(a), Supervisor(a) de Suprimentos, Enfermeiro(a),
+  Técnico(a) de Enfermagem, Médico(a), Técnico(a) em Saúde Bucal e Técnico(a) em Radiologia (41 cargos em 7
+  grupos). Os documentos já feitos não mudam: o nome do cargo fica gravado neles.
+- **PLANNER ACQUA:** o sistema muda de nome (login, menu, título da aba, PDFs e relatórios). O antigo "Planner de
+  Ofícios" passa a ser o módulo **Ofícios**; os endereços (`/`, `/oficios`…) não mudam.
+- **Visual da Visão Clínica:** um menu lateral único para os três módulos, com os botões de troca de módulo no topo,
+  os grupos do módulo aberto e o grupo *Sistema* (Início, Usuários, Minha conta). No computador o menu recolhe aos
+  ícones (botão no canto ou **Ctrl + B**, a escolha fica no navegador); no celular vira uma gaveta. A tela **Início**
+  substitui a escolha de módulos: um cartão por módulo, com as funções e os contadores. Botões, campos, tabelas e
+  janelas ficaram mais compactos e sem animações de "pulo", e o login mostra os três módulos.
+- **Mais leve:** cada tela é baixada só quando é aberta, e os contadores do menu consultam só o módulo aberto.
+
+### Banco de dados
+
+| Migração | O que faz |
+|---|---|
+| `0023_primeiro_acesso` | `usuarios.trocar_senha` (quem já existe começa sem a obrigação) e `usuarios.conselho`, `conselho_numero` e `conselho_uf` |
+
+### Como aplicar no servidor
+
+1. Faça o **backup do banco**.
+2. Atualize o código e, em `backend`, rode `alembic upgrade head`. Confira com `alembic current`: deve mostrar
+   `0023 (head)`.
+3. Gere as telas (`npm run build` em `frontend`) e reinicie o sistema.
+4. Em **Usuários**, marque *Pedir uma nova senha no próximo acesso* para quem recebeu uma senha provisória antes da
+   2.6. Quem tem cargo da saúde sem registro já será pedido no próximo acesso.
+
+### Testes
+
+- **API:** testes novos do primeiro acesso (senha provisória, bloqueio da API, registro exigido pelo cargo, só o
+  registro pendente, minha conta) e dos cargos (a lista nova, os conselhos de cada cargo, o registro no cadastro e os
+  nomes da folha de pagamento convertidos em cargo).
+- **Front-end:** checagem de tipos e `npm run build` sem erros; os testes de tela seguem o menu novo.
 
 ## 2.5 · Acervo da Qualidade, documentos construídos no app e cargos
 

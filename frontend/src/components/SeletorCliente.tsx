@@ -14,7 +14,7 @@ export function SeletorCliente({
   aoMudar: (id: number | undefined) => void;
   rotuloVazio: string;
 }) {
-  // Só quem tem acesso ao Planner de Ofícios pode ser dono de um ofício
+  // Só quem tem acesso ao módulo Ofícios pode ser dono de um ofício
   const { data: usuarios = [] } = useQuery({
     queryKey: ["usuarios", "OFICIOS"],
     queryFn: () => listarUsuarios("OFICIOS"),

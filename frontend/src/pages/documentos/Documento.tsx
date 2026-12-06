@@ -266,18 +266,18 @@ function Editor({ doc }: { doc: Doc }) {
                 </Campo>
               </div>
               {doc.integra_planner && (<>
-              <h3 className="subtitulo-secao">Integração com o Planner de Ofícios</h3>
+              <h3 className="subtitulo-secao">Integração com o módulo Ofícios</h3>
               <label className="checkbox">
                 <input type="checkbox" checked={f.registrar_no_planner} disabled={!doc.usa_planner}
                   onChange={(e) => muda("registrar_no_planner")(e.target.checked)} />
-                Registrar no Planner de Ofícios ao emitir
+                Registrar no módulo Ofícios ao emitir
               </label>
               <p className="texto-suave">
                 {!doc.usa_planner
-                  ? "Você não usa o Planner de Ofícios. Para registrar os ofícios lá, peça o acesso a um administrador."
+                  ? "Você não usa o módulo Ofícios. Para registrar os ofícios lá, peça o acesso a um administrador."
                   : f.registrar_no_planner
-                    ? "Na emissão o ofício entra no Planner com o mesmo número, e os prazos de resposta começam a contar."
-                    : "O ofício sai só como documento, sem acompanhamento de prazo no Planner."}
+                    ? "Na emissão o ofício entra nos Ofícios com o mesmo número, e os prazos de resposta começam a contar."
+                    : "O ofício sai só como documento, sem acompanhamento de prazo nos Ofícios."}
               </p>
               {f.registrar_no_planner && doc.usa_planner && <div className="grade-3">
                 <Campo rotulo="Tipo de ofício *">
@@ -288,7 +288,7 @@ function Editor({ doc }: { doc: Doc }) {
                     </select>
                   )}
                 </Campo>
-                <Campo rotulo="Destinatário no Planner">
+                <Campo rotulo="Destinatário nos Ofícios">
                   {(i) => (
                     <select id={i} className="input" value={f.destinatario_tipo ?? ""}
                       onChange={(e) => setF((a) => ({ ...a, destinatario_tipo: (e.target.value || null) as Destinatario | null,
@@ -508,7 +508,7 @@ function ModalEmitir({ doc, aoFechar, aoEmitir }: { doc: Doc; aoFechar: () => vo
           <li>O texto fica travado. Para corrigir depois, cancele e faça um novo a partir dele.</li>
           <li>Ganha um código de verificação e um QR code no rodapé.</li>
           {doc.forma_assinatura === "GOVBR" && <li>O PDF fica guardado e pronto para ser assinado no GOV.BR.</li>}
-          {doc.integra_planner && doc.registrar_no_planner && <li>Entra no Planner de Ofícios como pendente de resposta, com o PDF ligado a ele.</li>}
+          {doc.integra_planner && doc.registrar_no_planner && <li>Entra no módulo Ofícios como pendente de resposta, com o PDF ligado a ele.</li>}
         </ul>
       )}
       {emitir.isError && <div className="alerta-erro">{emitir.error.message}</div>}
@@ -637,7 +637,7 @@ function Visao({ doc }: { doc: Doc }) {
                 {doc.concluido_por_nome ? ` por ${doc.concluido_por_nome}` : ""}</dd></>)}
               {doc.oficio_id && (<><dt>No Planner</dt><dd>{usaPlanner
                 ? <Link className="link-forte" to={`/oficios/${doc.oficio_id}`}>Abrir o ofício e acompanhar os prazos</Link>
-                : "Registrado no Planner de Ofícios"}</dd></>)}
+                : "Registrado no módulo Ofícios"}</dd></>)}
             </dl>
             {doc.pode_concluir && (
               <p className="texto-suave">
@@ -777,7 +777,7 @@ function ModalCancelar({ doc, aoFechar, aoCancelar }: { doc: Doc; aoFechar: () =
       <form className="formulario" onSubmit={(e) => { e.preventDefault(); cancelar.mutate(); }}>
         <p>
           O documento continua registrado, mas passa a sair marcado como cancelado, e a verificação pelo código mostra o motivo.
-          {doc.oficio_id && " O ofício no Planner não é apagado: se ele não vale mais, peça a exclusão por lá."}
+          {doc.oficio_id && " O ofício registrado nos Ofícios não é apagado: se ele não vale mais, peça a exclusão por lá."}
         </p>
         <Campo rotulo="Motivo *">
           {(i) => <textarea id={i} className="input" rows={3} minLength={5} maxLength={500} required autoFocus

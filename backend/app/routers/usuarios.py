@@ -107,7 +107,7 @@ def eh_operacional_manutencao(usuario: Usuario) -> bool:
 
 
 def _garantir_planner_do_operacional(alvo: Usuario, tinha_planner: bool) -> None:
-    """Regra: todo operacional das Manutenções Integradas também usa o Planner de Ofícios (as solicitações de peças e
+    """Regra: todo operacional das Manutenções Integradas também usa o módulo Ofícios (as solicitações de peças e
     equipamentos viram ofícios lá). Quem ainda não tem o Planner ganha acesso de cliente; o papel em cada
     módulo (admin ou cliente) continua independente."""
     if not eh_operacional_manutencao(alvo) or alvo.acesso_no(Modulo.OFICIOS) is not None:
@@ -115,7 +115,7 @@ def _garantir_planner_do_operacional(alvo: Usuario, tinha_planner: bool) -> None
     if tinha_planner:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "O operacional das Manutenções Integradas precisa ter acesso ao Planner de Ofícios (como cliente ou administrador)",
+            "O operacional das Manutenções Integradas precisa ter acesso ao módulo Ofícios (como cliente ou administrador)",
         )
     alvo.modulos.append(UsuarioModulo(modulo=Modulo.OFICIOS, perfil=Perfil.CLIENTE))
 
@@ -138,8 +138,10 @@ def listar(db: DbDep, quem: GestorDep, modulo: Modulo | None = None):
 @router.get("/cargos", response_model=list[CargoOut], summary="Cargos da unidade (campo de seleção do cadastro)")
 def listar_cargos(quem: GestorDep):
     """A lista atualizada, na ordem do campo de seleção (cada grupo é um bloco). Quem cadastra usuários (o MASTER e os
-    administradores de módulo) a usa no cadastro. O cargo não dá acesso a nada: só identifica a pessoa."""
-    return [CargoOut(valor=c.valor, rotulo=c.rotulo, grupo=c.grupo) for c in cargos.CARGOS]
+    administradores de módulo) a usa no cadastro. O cargo não dá acesso a nada: só identifica a pessoa e diz se o
+    registro no conselho de classe é obrigatório (`conselhos`)."""
+    return [CargoOut(valor=c.valor, rotulo=c.rotulo, grupo=c.grupo, conselhos=list(cargos.conselhos_exigidos(c.valor)))
+            for c in cargos.CARGOS]
 
 
 @router.post("", response_model=UsuarioOut, status_code=status.HTTP_201_CREATED)
@@ -155,7 +157,11 @@ def criar(dados: UsuarioCriar, db: DbDep, quem: GestorDep):
         nome=dados.nome, login=dados.login, senha_hash=gerar_hash_senha(dados.senha),
         perfil=Perfil.MASTER if dados.master else Perfil.CLIENTE,
         cargo=dados.cargo, matricula=dados.matricula or None, cpf=dados.cpf or None,
+        trocar_senha=True,  # senha escolhida por outra pessoa: provisória, trocada no primeiro acesso
     )
+    if dados.registro:
+        usuario.conselho, usuario.conselho_numero, usuario.conselho_uf = (
+            dados.registro.conselho, dados.registro.numero, dados.registro.uf)
     if not dados.master:
         _aplicar_modulos(db, quem, usuario, dados.modulos)
     db.add(usuario)
@@ -176,7 +182,8 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
     proprio = usuario.id == quem.id
     muda_cargo = "cargo" in dados.model_fields_set  # ausente mantém; vazio ou null apaga
     mexe_na_conta = muda_cargo or any(v is not None for v in (dados.nome, dados.login, dados.senha, dados.ativo,
-                                                              dados.matricula, dados.cpf)) or (
+                                                              dados.matricula, dados.cpf, dados.registro,
+                                                              dados.exigir_troca_senha)) or (
         dados.modulos is not None and usuario.eh_master  # o acesso de um master só o MASTER muda
     )
     if mexe_na_conta and not _pode_gerir_conta(quem, usuario):
@@ -213,7 +220,7 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
 
     acessos_antes = _texto_acessos(usuario)
     novos = dados.model_dump(exclude_unset=True, exclude_none=True,
-                             exclude={"senha", "master", "modulos", "cpf", "cargo"})
+                             exclude={"senha", "master", "modulos", "cpf", "cargo", "registro", "exigir_troca_senha"})
     if "matricula" in novos and not novos["matricula"]:  # texto vazio apaga
         novos["matricula"] = None
     mudancas = diferencas({c: getattr(usuario, c) for c in novos}, novos)
@@ -222,6 +229,16 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
     if muda_cargo and dados.cargo != usuario.cargo:
         mudancas["cargo"] = {"de": usuario.cargo_rotulo, "para": cargos.rotulo(dados.cargo)}  # o nome, no histórico
         usuario.cargo = dados.cargo
+    if dados.registro is not None:
+        try:
+            cargos.conferir_para_cargo(usuario.cargo, dados.registro.conselho)
+        except ValueError as erro:
+            raise HTTPException(422, str(erro)) from erro
+        antes = usuario.conselho_registro
+        usuario.conselho, usuario.conselho_numero, usuario.conselho_uf = (
+            dados.registro.conselho, dados.registro.numero, dados.registro.uf)
+        if usuario.conselho_registro != antes:
+            mudancas["conselho"] = {"de": antes, "para": usuario.conselho_registro}
 
     if dados.master is not None and dados.master != usuario.eh_master:
         usuario.perfil = Perfil.MASTER if dados.master else Perfil.CLIENTE
@@ -237,6 +254,12 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
         usuario.senha_hash = gerar_hash_senha(dados.senha)
         usuario.sessao_versao += 1  # encerra as sessões abertas com a senha antiga (em todos os computadores)
         mudancas["senha"] = {"de": None, "para": "redefinida"}
+    # A senha definida por outra pessoa é provisória: a dona da conta troca no próximo acesso
+    exigir = dados.exigir_troca_senha if dados.exigir_troca_senha is not None else (
+        True if dados.senha is not None and not proprio else None)
+    if exigir is not None and not proprio and exigir != usuario.trocar_senha:
+        usuario.trocar_senha = exigir
+        mudancas["trocar_senha"] = {"de": not exigir, "para": exigir}
     if mudancas:
         registrar(db, quem, Acao.USUARIO_ALTERADO, f"Alterou o usuário {usuario.nome} ({campos_legiveis(mudancas)})",
                   ref=f"Usuário {usuario.login}", detalhes=mudancas)

@@ -50,6 +50,18 @@ export interface Usuario {
   matricula: string | null;
   /** O CPF (confere quem assinou pelo GOV.BR) nunca vem inteiro */
   cpf_mascarado: string | null;
+  /** Registro no conselho de classe (CRO, COREN, CRM…) */
+  conselho: string | null;
+  conselho_numero: string | null;
+  conselho_uf: string | null;
+  /** O registro escrito: "COREN-MA 123456" */
+  conselho_registro: string | null;
+  /** Conselhos aceitos para o cargo (vazio: o cargo não exige registro) */
+  conselhos_exigidos: string[];
+  /** O cargo exige registro e o cadastro não tem: pedido no próximo acesso */
+  conselho_pendente: boolean;
+  /** Senha provisória: troca obrigatória no próximo acesso */
+  trocar_senha: boolean;
   modulos: AcessoModulo[];
 }
 
@@ -61,6 +73,15 @@ export interface CargoUsuario {
   rotulo: string;
   /** Só organiza o campo de seleção (um bloco por grupo) */
   grupo: string;
+  /** Registro obrigatório nesses conselhos (o primeiro é o sugerido); vazio: não exige */
+  conselhos: string[];
+}
+
+/** Registro no conselho de classe: os três juntos; os três vazios apagam. */
+export interface RegistroConselho {
+  conselho: string;
+  numero: string;
+  uf: string;
 }
 
 export interface ModuloDisponivel {
@@ -934,7 +955,7 @@ export interface CamposDocumento {
   dest_endereco: string | null;
   de: string | null;
   para: string | null;
-  /** Ofício: cadastrar no Planner de Ofícios ao emitir */
+  /** Ofício: cadastrar no módulo Ofícios ao emitir */
   registrar_no_planner: boolean;
   oficio_tipo: string | null;
   destinatario_tipo: Destinatario | null;
@@ -975,7 +996,7 @@ export interface Documento extends CamposDocumento, OrganizacaoDocumento {
   acervo_origem_nome: string | null;
   /** O texto veio de um digitalizado (OCR): conferir com mais cuidado */
   acervo_origem_ocr: boolean;
-  /** O modelo é o ofício: pode ser registrado no Planner de Ofícios */
+  /** O modelo é o ofício: pode ser registrado no módulo Ofícios */
   integra_planner: boolean;
   status: StatusDocumento;
   etapa: EtapaDocumento;

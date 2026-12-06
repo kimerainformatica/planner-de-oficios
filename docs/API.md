@@ -36,16 +36,29 @@ e é preciso ter acesso a esse módulo (senão, `403`). As rotas `/api/manutenca
 |---|---|---|---|
 | POST | `/api/auth/login` | — | Entra e devolve o token |
 | GET | `/api/auth/me` | todos | Usuário atual, com o papel dele em cada módulo (`modulos`) |
+| POST | `/api/auth/primeiro-acesso` | todos | Conclui o primeiro acesso: `{senha_atual, senha_nova}` se `trocar_senha`, `registro: {conselho, numero, uf}` se `conselho_pendente`. Devolve um token novo |
+| POST | `/api/auth/senha` | todos | Troca a própria senha: `{senha_atual, senha_nova}`. Encerra as outras sessões e devolve um token novo |
+| PUT | `/api/auth/registro` | todos | O próprio registro no conselho `{conselho, numero, uf}` (os três vazios apagam, se o cargo não exige) |
 | GET | `/api/modulos` | todos | Módulos que o usuário pode abrir, com o papel dele em cada um |
 | GET | `/api/manutencao/resumo` | acesso à Manutenção | Papel do usuário no módulo (e a empresa, se for técnico) |
 | GET | `/api/usuarios` | gestor | Lista os usuários (o master vê todos; o admin vê quem usa os módulos que ele administra). `?modulo=OFICIOS` filtra por quem tem acesso ao módulo |
 | POST | `/api/usuarios` | gestor | Cria um usuário já habilitado nos módulos (`modulos`: lista de `{modulo, perfil}`). Só o master cria administradores e masters (`master: true`) |
-| PATCH | `/api/usuarios/{id}` | gestor | Altera nome, login, situação, senha, `master` ou o acesso (`modulos`). Trocar a senha encerra as sessões da pessoa |
-| GET | `/api/usuarios/cargos` | gestor | Cargos da unidade na ordem do campo de seleção: `valor` (código gravado em `cargo`), `rotulo` e `grupo` |
+| PATCH | `/api/usuarios/{id}` | gestor | Altera nome, login, situação, senha, `master`, `registro`, `exigir_troca_senha` ou o acesso (`modulos`). Trocar a senha encerra as sessões da pessoa e a torna provisória |
+| GET | `/api/usuarios/cargos` | gestor | Cargos da unidade na ordem do campo de seleção: `valor` (código gravado em `cargo`), `rotulo`, `grupo` e `conselhos` (os conselhos exigidos; vazio: não exige) |
 
 **Cargo** (`cargo` em `POST` e `PATCH /api/usuarios`): um `valor` da lista é gravado; vazio ou `null` apaga; ausente
 (no `PATCH`) mantém; qualquer outro valor dá `422` "Cargo inválido". `UsuarioOut` traz `cargo` (o código) e
 `cargo_rotulo` (o nome, que vai no bloco de assinatura dos documentos). O cargo não dá acesso a nada.
+
+**Registro no conselho** (`registro` em `POST` e `PATCH /api/usuarios`): `{conselho, numero, uf}`, os três juntos;
+os três vazios apagam; ausente (no `PATCH`) mantém. Conselho fora da lista, UF inválida, número sem dígito ou um
+conselho que não vale para o cargo dão `422`. `UsuarioOut` traz `conselho`, `conselho_numero`, `conselho_uf`,
+`conselho_registro` ("COREN-MA 123456"), `conselhos_exigidos` (do cargo) e `conselho_pendente`.
+
+**Senha provisória:** `UsuarioOut.trocar_senha`. Fica `true` ao criar o usuário e quando um gestor redefine a senha de
+outra pessoa (`exigir_troca_senha: false` no mesmo `PATCH` dispensa). Com `trocar_senha` ou `conselho_pendente`, as
+rotas autenticadas respondem `403` "Conclua o primeiro acesso…", menos `GET /api/auth/me` e
+`POST /api/auth/primeiro-acesso`.
 
 **gestor** = `MASTER` ou administrador de algum módulo. O administrador de um módulo só altera o acesso a **esse**
 módulo, e só altera nome, login, senha e situação de quem usa apenas módulos que ele administra (veja `REGRAS.md`).

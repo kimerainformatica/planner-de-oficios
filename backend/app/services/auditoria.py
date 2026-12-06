@@ -79,6 +79,8 @@ NOME_CAMPO = {
     "cpf": "CPF",
     "cargo": "cargo",
     "matricula": "matrícula",
+    "conselho": "registro no conselho",
+    "trocar_senha": "troca de senha no próximo acesso",
     "nome_curto": "nome curto",
     "exige_entrega": "exige entrega",
     "ordem": "ordem",
@@ -145,5 +147,5 @@ def espelhar_no_chamado(db: Session, oficio: Oficio, usuario: Usuario, descricao
         return
     agora = datetime.now().replace(microsecond=0)
     db.add(ChamadoInteracao(chamado=chamado, autor=usuario, tipo=TipoInteracao.OFICIO, criado_em=agora,
-                            texto=f"Planner de Ofícios · {descricao}"))
+                            texto=f"Ofícios · {descricao}"))
     chamado.atualizado_em = agora

@@ -1,6 +1,6 @@
 """Documentos: ofícios e memorandos redigidos no app (rascunho → emissão → assinaturas → verificação).
 
-O módulo é próprio (DOCUMENTOS) e se integra ao Planner de Ofícios quando o ofício é registrado lá."""
+O módulo é próprio (DOCUMENTOS) e se integra ao módulo Ofícios quando o ofício é registrado lá."""
 
 from io import BytesIO
 
@@ -10,6 +10,7 @@ from PIL import Image
 from app.database import get_db
 from app.main import app
 from app.models import Documento
+from tests.conftest import entrar_pela_primeira_vez
 
 
 def _usuario_id(api, master, login):
@@ -64,7 +65,7 @@ def test_cargo_e_matricula_no_cadastro(api, master):
                  headers=master)
     assert r.status_code == 201, r.text
     assert (r.json()["cargo"], r.json()["cargo_rotulo"], r.json()["matricula"]) == (
-        "coordenacao_qualidade", "Coordenação da Qualidade", "4321")
+        "coordenacao_qualidade", "Coordenador(a) da Qualidade", "4321")
     r = api.patch(f"/api/usuarios/{r.json()['id']}", json={"cargo": "", "matricula": "99"}, headers=master)
     assert (r.json()["cargo"], r.json()["matricula"]) == (None, "99")
 
@@ -76,7 +77,7 @@ def test_rascunho_emissao_e_cadastro_no_planner(api, ana, master):
     assert novo["status"] == "RASCUNHO" and novo["numero_formatado"] is None
     assert (novo["vocativo"], novo["fecho"], novo["dest_tratamento"]) == (
         "Prezado (a) Senhor (a),", "Atenciosamente,", "A/C sr. (sra.)")
-    assert (novo["elaborador_nome"], novo["elaborador_cargo"], novo["elaborador_ident"]) == ("Ana", "Gerência Operacional", "1234")
+    assert (novo["elaborador_nome"], novo["elaborador_cargo"], novo["elaborador_ident"]) == ("Ana", "Gerente Operacional", "1234")
     assert novo["pode_editar"] and "o assunto" in novo["pendencias"]
 
     r = api.post(f"/api/documentos/{novo['id']}/emitir", headers=ana)
@@ -126,12 +127,13 @@ def test_numeracao_continua_a_do_planner(api, ana, bruno):
 
 
 def test_de_acordo_assinatura_eletronica_e_visibilidade(api, ana, bruno, admin, paulo, master):
-    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'bruno')}", json={"cargo": "direcao_tecnica", "matricula": "77"},
+    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'bruno')}", json={"cargo": "direcao_tecnica", "matricula": "77",
+                                                                     "registro": {"conselho": "CRO", "numero": "1234", "uf": "MA"}},
               headers=master)
     bruno_id = _usuario_id(api, master, "bruno")
     assert any(p["id"] == bruno_id for p in api.get("/api/documentos/assinantes", headers=ana).json())
     doc = _memorando_pronto(api, ana, validador_id=bruno_id)  # o memorando (interno) é assinado no app
-    assert (doc["validador_nome"], doc["validador_cargo"], doc["validador_ident"]) == ("Bruno", "Direção Técnica", "77")
+    assert (doc["validador_nome"], doc["validador_cargo"], doc["validador_ident"]) == ("Bruno", "Diretor(a) Técnico(a)", "77")
     me = _usuario_id(api, master, "ana")
     assert api.patch(f"/api/documentos/{doc['id']}", json={"validador_id": me}, headers=ana).status_code == 400
 
@@ -151,7 +153,7 @@ def test_de_acordo_assinatura_eletronica_e_visibilidade(api, ana, bruno, admin, 
     assert r.status_code == 400 and r.json()["detail"] == "Senha incorreta"
     r = api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-bruno"}, headers=bruno)
     assert r.status_code == 200, r.text
-    assert [(a["papel"], a["nome"], a["cargo"]) for a in r.json()["assinaturas"]] == [("VALIDADOR", "Bruno", "Direção Técnica")]
+    assert [(a["papel"], a["nome"], a["cargo"]) for a in r.json()["assinaturas"]] == [("VALIDADOR", "Bruno", "Diretor(a) Técnico(a)")]
     assert api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-bruno"},
                     headers=bruno).status_code == 409
     assert api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-admin"},
@@ -244,8 +246,7 @@ def test_redator_sem_acesso_ao_planner(api, master):
         "nome": "Rita", "login": "rita", "senha": "senha-rita", "cargo": "auxiliar_administrativo",
         "modulos": [{"modulo": "DOCUMENTOS", "perfil": "CLIENTE"}]})
     assert r.status_code == 201, r.text
-    rita = {"Authorization": "Bearer " + api.post("/api/auth/login", data={"username": "rita", "password": "senha-rita"}
-                                                   ).json()["access_token"]}
+    rita = entrar_pela_primeira_vez(api, "rita", "senha-rita")
     doc = api.post("/api/documentos", json={"tipo": "OFICIO"}, headers=rita).json()
     assert (doc["registrar_no_planner"], doc["usa_planner"]) == (False, False)
     assert api.patch(f"/api/documentos/{doc['id']}", json={"registrar_no_planner": True},
@@ -265,8 +266,7 @@ def test_pdf_pelo_oficio_no_planner(api, ana, bruno, master):
     # um admin do Planner sem o módulo Documentos baixa pelo ofício
     r = api.post("/api/usuarios", headers=master, json={
         "nome": "Otto", "login": "otto", "senha": "senha-otto", "modulos": [{"modulo": "OFICIOS", "perfil": "ADMIN"}]})
-    otto = {"Authorization": "Bearer " + api.post("/api/auth/login", data={"username": "otto", "password": "senha-otto"}
-                                                   ).json()["access_token"]}
+    otto = entrar_pela_primeira_vez(api, "otto", "senha-otto")
     assert r.status_code == 201
     assert api.get(f"/api/documentos/{doc['id']}", headers=otto).status_code == 403
     pdf = api.get(rota, params={"bruto": True}, headers=otto)

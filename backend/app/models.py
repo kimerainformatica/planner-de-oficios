@@ -42,7 +42,7 @@ class Modulo(str, enum.Enum):
     """Módulos da plataforma. Para criar um novo: acrescente aqui, em services/modulos.py (nome e rota) e
     numa migração (o enum do banco)."""
 
-    OFICIOS = "OFICIOS"  # Planner de Ofícios
+    OFICIOS = "OFICIOS"  # módulo Ofícios
     MANUTENCAO = "MANUTENCAO"  # Manutenções Integradas
     DOCUMENTOS = "DOCUMENTOS"  # Documentos: planner dos documentos da instituição (ofícios, memorandos…)
 
@@ -120,6 +120,12 @@ class Usuario(Base):
     matricula: Mapped[str | None] = mapped_column(String(30))
     # Só para conferir quem assinou pelo GOV.BR (dado pessoal: a API só devolve mascarado; migração 0019)
     cpf: Mapped[str | None] = mapped_column(String(11))
+    # Registro no conselho de classe (CRO, COREN, CRM…), obrigatório para os cargos da saúde (migração 0023)
+    conselho: Mapped[str | None] = mapped_column(String(10))
+    conselho_numero: Mapped[str | None] = mapped_column(String(20))
+    conselho_uf: Mapped[str | None] = mapped_column(String(2))
+    # Senha provisória (criada ou redefinida por um administrador): no próximo acesso a pessoa troca antes de usar
+    trocar_senha: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     # `perfil` é global: MASTER (acesso total a todos os módulos) ou CLIENTE (comum). O papel de quem não é
@@ -138,6 +144,25 @@ class Usuario(Base):
         from app.services.cargos import rotulo
 
         return rotulo(self.cargo)
+
+    @property
+    def conselho_registro(self) -> str | None:
+        """O registro como é escrito ("COREN-MA 123456"); None sem registro."""
+        from app.services.cargos import registro
+
+        return registro(self.conselho, self.conselho_numero, self.conselho_uf)
+
+    @property
+    def conselho_pendente(self) -> bool:
+        """O cargo exige registro no conselho e o cadastro ainda não tem um válido para ele."""
+        from app.services.cargos import pendente
+
+        return pendente(self.cargo, self.conselho, self.conselho_numero, self.conselho_uf)
+
+    @property
+    def primeiro_acesso_pendente(self) -> bool:
+        """Falta trocar a senha provisória ou informar o registro no conselho: o resto da API fica bloqueado."""
+        return self.trocar_senha or self.conselho_pendente
 
     def perfil_no(self, modulo: Modulo) -> Perfil | None:
         """MASTER em todos os módulos; senão o papel gravado para o módulo; None se não tem acesso."""
@@ -203,7 +228,7 @@ class TipoInteracao(str, enum.Enum):
     CONCLUSAO = "CONCLUSAO"
     REABERTURA = "REABERTURA"
     CANCELAMENTO = "CANCELAMENTO"
-    OFICIO = "OFICIO"  # solicitação de peças/equipamentos registrada no Planner de Ofícios
+    OFICIO = "OFICIO"  # solicitação de peças/equipamentos registrada no módulo Ofícios
     CORRECAO = "CORRECAO"  # correção de um registro (ex.: data e hora do diagnóstico)
 
 
@@ -633,7 +658,7 @@ class EstruturaDocumento(str, enum.Enum):
     CONTROLADO = "CONTROLADO"
 
 
-# Modelos que vêm com o sistema. O ofício continua a numeração do Planner de Ofícios e pode ser registrado lá.
+# Modelos que vêm com o sistema. O ofício continua a numeração do módulo Ofícios e pode ser registrado lá.
 TIPO_OFICIO = "OFICIO"
 TIPO_MEMORANDO = "MEMORANDO"
 
@@ -770,7 +795,7 @@ class Documento(Base):
     # Memorando (e os modelos internos): setores de origem e destino
     de: Mapped[str | None] = mapped_column(String(160))
     para: Mapped[str | None] = mapped_column(String(160))
-    # Ofício: integração com o Planner de Ofícios (a emissão cadastra o ofício lá) e a classificação usada
+    # Ofício: integração com o módulo Ofícios (a emissão cadastra o ofício lá) e a classificação usada
     registrar_no_planner: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     oficio_tipo: Mapped[str | None] = mapped_column(
         String(40), ForeignKey("tipos_oficio.codigo", ondelete="RESTRICT", onupdate="CASCADE")
