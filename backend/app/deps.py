@@ -40,7 +40,7 @@ CalendarioDep = Annotated[Calendario, Depends(get_calendario)]
 
 
 # Liberadas enquanto o primeiro acesso não foi concluído (senha provisória ou registro no conselho faltando)
-ROTAS_DO_PRIMEIRO_ACESSO = frozenset({"/api/auth/me", "/api/auth/primeiro-acesso"})
+ROTAS_DO_PRIMEIRO_ACESSO = frozenset({"/api/auth/me", "/api/auth/primeiro-acesso", "/api/auth/sair"})
 
 
 def usuario_atual(

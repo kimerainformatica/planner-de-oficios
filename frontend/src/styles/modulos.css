@@ -115,6 +115,20 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Cartões da Visão Clínica: o "entrar" pede o passe antes de sair (botão com cara de link) */
+button.escolha-entrar {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.escolha-entrar:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
 
 .aviso-vazio {
   display: flex;
@@ -148,6 +162,20 @@
   padding: 0 6px;
   font-weight: 700;
   font-size: 14px;
+}
+/* Os módulos da Visão Clínica, no mesmo bloco, separados por uma linha */
+.acesso-vc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--borda-forte);
+}
+.acesso-vc-titulo {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texto-suave, inherit);
 }
 
 

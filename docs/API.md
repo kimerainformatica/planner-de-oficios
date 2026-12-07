@@ -44,6 +44,15 @@ e é preciso ter acesso a esse módulo (senão, `403`). As rotas `/api/manutenca
 | GET | `/api/usuarios` | gestor | Lista os usuários (o master vê todos; o admin vê quem usa os módulos que ele administra). `?modulo=OFICIOS` filtra por quem tem acesso ao módulo |
 | POST | `/api/usuarios` | gestor | Cria um usuário já habilitado nos módulos (`modulos`: lista de `{modulo, perfil}`). Só o master cria administradores e masters (`master: true`) |
 | PATCH | `/api/usuarios/{id}` | gestor | Altera nome, login, situação, senha, `master`, `registro`, `exigir_troca_senha` ou o acesso (`modulos`). Trocar a senha encerra as sessões da pessoa e a torna provisória |
+| POST | `/api/auth/sair` | todos (também no primeiro acesso) | Saída única: avisa a Visão Clínica para encerrar as sessões da pessoa lá. `204` |
+| GET | `/api/integracao/visao-clinica` | todos | `{ligada, modulos}`: os módulos da Visão Clínica liberados (os cartões do Início) |
+| POST | `/api/integracao/visao-clinica/entrar` | quem tem acesso | `{destino?}` (`clinica`, `faturamento`, `auditorias`) → `{url}` com o passe (60 s, uso único). `403` sem acesso; `503` integração desligada |
+| POST | `/api/integracao/visao-clinica/conferir-senha` | servidor da Visão Clínica | `{token}` assinado com `INTEGRACAO_SEGREDO` (`typ` `conferir_senha`, 60 s, uso único, com `sub` e `senha`) → `{ok}`. `401` pedido inválido; `429` bloqueio do login; `503` integração desligada |
+
+**Módulos da Visão Clínica** (`modulos` em `POST` e `PATCH /api/usuarios`): `VC_CLINICA`, `VC_FATURAMENTO` e
+`VC_AUDITORIAS` com perfil `CLIENTE` (usa); só `VC_AUDITORIAS` aceita `ADMIN` (aprova os relatórios), os outros dão
+`422`. Só o master libera (`403` para os administradores), e só o master altera a conta de quem usa a Visão Clínica.
+`GET /api/modulos` não os lista (eles aparecem em `GET /api/integracao/visao-clinica`).
 | GET | `/api/usuarios/cargos` | gestor | Cargos da unidade na ordem do campo de seleção: `valor` (código gravado em `cargo`), `rotulo` (o nome atual), `rotulo_padrao`, `grupo` e `conselhos` (os conselhos exigidos; vazio: não exige) |
 | PUT | `/api/usuarios/cargos/{valor}` | master | Renomeia o cargo `{rotulo}` (2 a 120 caracteres; vazio volta ao padrão). Nome de outro cargo dá `409`; cargo fora da lista, `404`. O código não muda; os documentos já emitidos mantêm o nome da época |
 

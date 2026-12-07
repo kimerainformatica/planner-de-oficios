@@ -8,6 +8,7 @@ import uvicorn
 
 from app.config import get_settings
 from app.services.integridade import iniciar_agendamento
+from app.services.visao_clinica import iniciar_reconciliacao
 
 settings = get_settings()
 parser = argparse.ArgumentParser(description=__doc__)
@@ -27,4 +28,5 @@ if settings.app_host == "0.0.0.0":
 # Avisos do sistema (verificação dos arquivos, bloqueios de login) vão para o mesmo log do servidor
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 iniciar_agendamento(settings)
+iniciar_reconciliacao(settings)
 uvicorn.run("app.main:app", host=settings.app_host, port=settings.app_porta, reload=args.reload)

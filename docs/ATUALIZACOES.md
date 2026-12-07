@@ -4,6 +4,7 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 
 | Versão | Data | Ramo | Resumo |
 |---|---|---|---|
+| 2.7 | 07/12/2026 | `feature/2.7-integracao-visao-clinica` | Login único com a Visão Clínica: o PLANNER ACQUA é o dono dos usuários e dos acessos (inclusive os da Visão Clínica), com reconciliação automática, saída única e assinatura dos relatórios com a senha daqui |
 | 2.6.1 | 06/12/2026 | `main` | O MASTER renomeia os cargos da lista (tela Usuários → Cargos) |
 | 2.6 | 06/12/2026 | `main` | Senha provisória com troca obrigatória no primeiro acesso, registro no conselho de classe (CRO, COREN, CRM…) para os cargos da saúde e cargos com os nomes da folha de pagamento; o sistema passa a se chamar PLANNER ACQUA, com o visual da Visão Clínica |
 | 2.5 | 05/12/2026 | `main` | Acervo da Qualidade (controle de documentos ONA, lista mestra, busca no texto e OCR), os documentos do acervo construídos no app e os cargos da unidade |
@@ -14,6 +15,62 @@ O que mudou em cada versão, da mais nova para a mais antiga, e o que fazer no s
 | 2.0 | 13/11/2026 | `feature/modulos-manutencao-clinica` | Módulos, Manutenção Clínica (helpdesk) e solicitação de peças integrada ao Planner |
 | 1.1 | 04/11/2026 | `main` | Documentação dos recursos de servidor e do custo de cada visual |
 | 1.0 | 26/10/2026 | `main` | Planner de Ofícios: sistema, testes e documentação |
+
+## 2.7 · Login único com a Visão Clínica
+
+### O que mudou
+
+- **Um login para os dois sistemas:** quem tem acesso à Visão Clínica vê os cartões dela no **Início** (Visão
+  Clínica, Faturamento Clínico, Auditorias) e entra lá sem digitar a senha de novo. O PLANNER ACQUA gera um passe
+  assinado (60 s, uso único) e a Visão Clínica abre a sessão dela com ele. Os dois sistemas continuam separados
+  (bancos, servidores e portas próprios); só o cadastro das pessoas passa a ser um só.
+- **Um cadastro de acessos:** os módulos da Visão Clínica são módulos como os daqui (`VC_CLINICA`,
+  `VC_FATURAMENTO`, `VC_AUDITORIAS`), no mesmo campo **Acesso aos módulos** da tela Usuários (bloco *Visão Clínica ·
+  mesmo login*): *Sem acesso* ou *Usa*; em Auditorias também *Usa e aprova os relatórios (diretoria)*. Só o MASTER
+  libera esses acessos, e só o MASTER altera a conta de quem usa a Visão Clínica. A lista de usuários mostra os
+  acessos de lá (*Auditorias · usa*, *Auditorias · aprova relatórios*).
+- **Mudanças valem lá na hora:** nome, cargo, conselho, acessos, bloqueio e senha mudados aqui são avisados à Visão
+  Clínica. Tirar um acesso, bloquear ou trocar a senha encerra as sessões abertas lá.
+- **Reconciliação:** se um aviso se perder (a Visão Clínica reiniciando ou fora do ar), a cada
+  `INTEGRACAO_RECONCILIAR_MINUTOS` (5) este servidor manda a lista completa e a Visão Clínica acerta quem estiver
+  diferente; enquanto ela não responder, tenta de novo a cada 30 s. Quem sumiu da lista fica inativo lá.
+- **Saída única:** *Sair* em um dos sistemas sai dos dois.
+- **Assinatura dos relatórios de auditoria:** quem é vinculado assina lá com a **senha do PLANNER ACQUA** (a Visão
+  Clínica pergunta a este servidor se a senha confere, com os mesmos bloqueios do login). Senha provisória não assina.
+- **Etapa 3 (opcional, na Visão Clínica):** com `LOGIN_UNICO_OBRIGATORIO=1` no `server/.env` dela, as senhas locais
+  de quem é vinculado são retiradas e o login de lá passa a conferir a senha aqui. Sem a variável (etapa 2), a senha
+  antiga de lá continua valendo como reserva.
+- **Vínculo das contas que já existiam:** `python scripts/vincular_visao_clinica.py` (em `backend`) liga cada usuário
+  da Visão Clínica ao daqui pelo login (ou `--par login_vc=login_planner`), traz os acessos de lá para cá sem nunca
+  diminuir os daqui e mostra o que faria; `--aplicar` grava.
+
+### Banco de dados
+
+| Migração | O que faz |
+|---|---|
+| `0025_acessos_visao_clinica` | Amplia o enum `usuario_modulos.modulo` com `VC_CLINICA`, `VC_FATURAMENTO` e `VC_AUDITORIAS` (ADMIN em `VC_AUDITORIAS` = aprova os relatórios) |
+
+Na Visão Clínica, a migração 17 cria `usuarios.planner_id` e `usuarios.planner_versao` e a tabela
+`integracao_passes` (passes já usados).
+
+### Como aplicar no servidor
+
+1. Faça o **backup** dos dois bancos e das pastas.
+2. Atualize o código e, em `backend`, rode `alembic upgrade head` (deve mostrar `0025 (head)`).
+3. No `backend/.env`: `VISAO_CLINICA_URL` (endereço da Visão Clínica, ex.: `http://192.168.70.141:3002`) e
+   `INTEGRACAO_SEGREDO` (gere com `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
+4. No `server/.env` da Visão Clínica: `PLANNER_URL` (endereço deste sistema) e o **mesmo** `INTEGRACAO_SEGREDO`.
+5. Gere as telas (`npm run build` em `frontend`), reinicie os dois sistemas e rode o vínculo (primeiro sem
+   `--aplicar`, para conferir).
+
+### Testes
+
+- **API:** acessos da Visão Clínica como módulos (só o MASTER libera; ADMIN só em Auditorias), passe, aviso de
+  mudança, saída única, lista da reconciliação, aviso perdido acordando a reconciliação, conferência da senha
+  (certa, errada, pedido reusado, chave/emissor/tipo errados, senha provisória, bloqueio 429, integração desligada) e
+  o plano do vínculo.
+- **Ponta a ponta (ambiente de teste):** entrada pelo cartão, mudanças e bloqueio refletidos lá, saída única,
+  reconciliação depois de a Visão Clínica ficar fora do ar, troca de senha encerrando as sessões lá e a etapa 3.
 
 ## 2.6.1 · Nomes dos cargos editáveis pelo MASTER
 

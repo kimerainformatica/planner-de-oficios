@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Briefcase, Pencil, RotateCcw, Search, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
-  atualizarUsuario, criarUsuario, listarCargos, listarEmpresas, listarUsuarios, renomearCargo,
+  atualizarUsuario, criarUsuario, integracaoVisaoClinica, listarCargos, listarEmpresas, listarUsuarios, renomearCargo,
 } from "../api/endpoints";
 import { ROTULO_PAPEL_MANUTENCAO } from "../utils/manutencao";
 import { ROTULO_PAPEL_DOCUMENTOS } from "./documentos/comum";
@@ -10,9 +10,11 @@ import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { Botao, Campo, Carregando, ErroBox, Modal } from "../components/ui";
 import { CamposRegistro, comConselhoSugerido, textoConselhos } from "../components/CamposRegistro";
-import type { AcessoModulo, CargoUsuario, Modulo, Perfil, RegistroConselho, Usuario } from "../types";
+import type { AcessoModulo, CargoUsuario, Modulo, ModuloVC, Perfil, RegistroConselho, Usuario } from "../types";
 import { ROTULO_PERFIL } from "../utils/formato";
-import { modulosQueAdministra, MODULOS, podeEditar, podeEditarAcesso, podeGerirConta } from "../utils/modulos";
+import {
+  ehModuloVC, modulosQueAdministra, MODULOS, MODULOS_VC, podeEditar, podeEditarAcesso, podeGerirConta,
+} from "../utils/modulos";
 
 const CLASSE_PERFIL: Record<Perfil, string> = {
   MASTER: "badge-master", ADMIN: "badge-admin", CLIENTE: "badge-neutro", TECNICO: "badge-tecnico",
@@ -103,6 +105,16 @@ export function Usuarios() {
                           );
                         })
                       )}
+                      {u.perfil !== "MASTER" &&
+                        MODULOS_VC.filter((m) => u.modulos.some((a) => a.modulo === m.modulo)).map((m) => {
+                          const aprova = u.modulos.find((x) => x.modulo === m.modulo)?.perfil === "ADMIN";
+                          return (
+                            <span key={m.modulo} className={`badge ${aprova ? "badge-admin" : "badge-neutro"}`}
+                              title="Visão Clínica (mesmo login)">
+                              {m.nome} · {aprova ? "aprova relatórios" : "usa"}
+                            </span>
+                          );
+                        })}
                     </div>
                   </td>
                   <td>
@@ -248,8 +260,13 @@ function porGrupo(lista: CargoUsuario[]): [string, CargoUsuario[]][] {
   return [...grupos];
 }
 
-function escolhaAtual(u: Usuario | null, modulo: Modulo): Escolha {
+function escolhaAtual(u: Usuario | null, modulo: Modulo | ModuloVC): Escolha {
   return (u?.modulos.find((a) => a.modulo === modulo)?.perfil as Escolha | undefined) ?? "NENHUM";
+}
+
+/** Na Visão Clínica: sem acesso, usa (CLIENTE) ou, em Auditorias, usa e aprova os relatórios (ADMIN). */
+function escolhaVc(u: Usuario | null, modulo: ModuloVC): Escolha {
+  return u?.perfil === "MASTER" ? "NENHUM" : escolhaAtual(u, modulo);
 }
 
 function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar: () => void }) {
@@ -307,6 +324,19 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
     enabled: meus.includes("MANUTENCAO"),
   });
 
+  // Módulos da Visão Clínica (login único): no mesmo cadastro de acessos; só o MASTER libera, e só aparecem com a
+  // integração ligada (desligada, o que a pessoa já tem é mantido)
+  const integracao = useQuery({ queryKey: ["integracao-visao-clinica"], queryFn: integracaoVisaoClinica, enabled: ehMaster });
+  const vcLigada = ehMaster && Boolean(integracao.data?.ligada);
+  const [vc, setVc] = useState<Record<ModuloVC, Escolha>>(
+    () => Object.fromEntries(MODULOS_VC.map((m) => [m.modulo, escolhaVc(usuario, m.modulo)])) as Record<ModuloVC, Escolha>,
+  );
+  function acessosVc(): AcessoModulo[] {
+    if (!ehMaster) return []; // o admin de um módulo daqui não mexe nos da Visão Clínica (a API mantém)
+    if (!vcLigada) return (usuario?.modulos ?? []).filter((a) => ehModuloVC(a.modulo) && a.perfil !== "MASTER");
+    return MODULOS_VC.filter((m) => vc[m.modulo] !== "NENHUM").map((m) => ({ modulo: m.modulo, perfil: vc[m.modulo] as Perfil }));
+  }
+
   // Só os módulos que o editor administra podem ser alterados; o administrador de um módulo só o MASTER troca
   const editavel = (m: Modulo) => acessoLiberado && !ehEu && !master && meus.includes(m) && (ehMaster || escolhaAtual(usuario, m) !== "ADMIN");
 
@@ -319,6 +349,7 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
           ...(acesso[m.modulo] === "TECNICO" ? { empresa_id: empresaTecnico === "" ? null : empresaTecnico } : {}),
         }),
       );
+      modulos.push(...acessosVc());
       if (!usuario) {
         return criarUsuario({ nome: nome.trim(), login: login.trim(), senha, master, modulos,
           cargo: cargo || null, matricula: matricula.trim(), ...(cpf.trim() ? { cpf: cpf.trim() } : {}),
@@ -503,6 +534,32 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
                 )}
               </Campo>
             ))
+          )}
+          {vcLigada && !master && (
+            <div className="acesso-vc">
+              <h3 className="acesso-vc-titulo">Visão Clínica · mesmo login</h3>
+              {MODULOS_VC.map((m) => (
+                <Campo key={m.modulo} rotulo={`${m.nome} (${m.descricao})`}
+                  dica={ehEu ? "Você não pode mudar o próprio acesso." : undefined}>
+                  {(id) => (
+                    <select id={id} className="input" value={vc[m.modulo]} disabled={ehEu}
+                      onChange={(e) => setVc((a) => ({ ...a, [m.modulo]: e.target.value as Escolha }))}>
+                      <option value="NENHUM">Sem acesso</option>
+                      <option value="CLIENTE">Usa</option>
+                      {m.modulo === "VC_AUDITORIAS" && <option value="ADMIN">Usa e aprova os relatórios (diretoria)</option>}
+                    </select>
+                  )}
+                </Campo>
+              ))}
+              <p className="texto-suave">
+                A pessoa vê um cartão no Início e entra lá sem digitar a senha de novo. Tirar um acesso, trocar a senha,
+                bloquear ou sair daqui encerra as sessões abertas na Visão Clínica. Quem usa a Visão Clínica só tem a conta
+                alterada pelo MASTER.
+              </p>
+            </div>
+          )}
+          {vcLigada && master && (
+            <p className="texto-suave">Na Visão Clínica, o master entra como administrador, em todos os módulos.</p>
           )}
         </fieldset>
 

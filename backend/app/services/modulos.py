@@ -24,6 +24,16 @@ CATALOGO: dict[Modulo, InfoModulo] = {
         Modulo.DOCUMENTOS, "Documentos",
         "Ofícios e memorandos no modelo da unidade, com assinatura e verificação; integrado aos Ofícios.", "/documentos"
     ),
+    # Visão Clínica (outra aplicação, login único): abrem pelo passe de entrada, não por uma rota daqui
+    Modulo.VC_CLINICA: InfoModulo(
+        Modulo.VC_CLINICA, "Visão Clínica", "Pacientes do SISREG por especialidade: atendimentos, faltas e retorno.", ""
+    ),
+    Modulo.VC_FATURAMENTO: InfoModulo(
+        Modulo.VC_FATURAMENTO, "Faturamento Clínico", "Conferência do faturamento do mês e corretor do BPA.", ""
+    ),
+    Modulo.VC_AUDITORIAS: InfoModulo(
+        Modulo.VC_AUDITORIAS, "Auditorias", "Auditorias dos setores e relatórios oficiais.", ""
+    ),
 }
 
 
@@ -32,8 +42,11 @@ def nome_modulo(modulo: Modulo) -> str:
 
 
 def modulos_que_administra(usuario: Usuario) -> set[Modulo]:
-    """Módulos em que o usuário é ADMIN (o MASTER, em todos)."""
-    return {m for m in Modulo if usuario.eh_admin_no(m)}
+    """Módulos cujo acesso o usuário gerencia: o MASTER, todos; o ADMIN de um módulo daqui, esse módulo. Os da Visão
+    Clínica só o MASTER libera (lá ficam dados de pacientes); "aprova relatórios" não dá gestão de usuários."""
+    if usuario.eh_master:
+        return set(Modulo)
+    return {m for m in Modulo if not m.da_visao_clinica and usuario.eh_admin_no(m)}
 
 
 def eh_gestor(usuario: Usuario) -> bool:

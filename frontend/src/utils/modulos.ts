@@ -1,4 +1,13 @@
-import type { Modulo, Perfil, Usuario } from "../types";
+import type { Modulo, ModuloVC, Perfil, Usuario } from "../types";
+
+/** Módulos da Visão Clínica (login único): ficam no mesmo cadastro de acessos, mas só o MASTER libera. */
+export const MODULOS_VC: { modulo: ModuloVC; nome: string; descricao: string }[] = [
+  { modulo: "VC_CLINICA", nome: "Visão Clínica", descricao: "painéis do SISREG por especialidade" },
+  { modulo: "VC_FATURAMENTO", nome: "Faturamento Clínico", descricao: "conferência do mês e corretor do BPA" },
+  { modulo: "VC_AUDITORIAS", nome: "Auditorias", descricao: "auditorias dos setores e relatórios" },
+];
+
+export const ehModuloVC = (m: string): m is ModuloVC => m.startsWith("VC_");
 
 /** Catálogo dos módulos no front (o nome e a rota vêm também de GET /api/modulos; aqui servem para os formulários). */
 export const MODULOS: { modulo: Modulo; nome: string; rota: string }[] = [
@@ -41,7 +50,9 @@ export function podeGerirConta(eu: Usuario | null | undefined, alvo: Usuario): b
   if (!eu) return false;
   if (eu.id === alvo.id || eu.perfil === "MASTER") return true;
   if (alvo.perfil === "MASTER" || alvo.modulos.some((a) => a.perfil === "ADMIN")) return false;
-  const meus = new Set(modulosQueAdministra(eu));
+  // Os módulos da Visão Clínica nunca estão aqui (só o MASTER os administra): quem usa a Visão Clínica (dados de
+  // pacientes) tem a conta alterada só pelo MASTER, e o admin de um módulo daqui não troca a senha dessa pessoa
+  const meus = new Set<string>(modulosQueAdministra(eu));
   // O acesso de cliente ao Planner que vem junto com o operacional da Manutenção não conta
   const operacional = alvo.modulos.some((a) => a.modulo === "MANUTENCAO" && (a.perfil === "CLIENTE" || a.perfil === "ADMIN"));
   return alvo.modulos.every(
@@ -54,7 +65,7 @@ export function podeEditarAcesso(eu: Usuario | null | undefined, alvo: Usuario):
   if (!eu || eu.id === alvo.id) return false;
   if (eu.perfil === "MASTER") return true;
   if (alvo.perfil === "MASTER") return false;
-  const meus = new Set(modulosQueAdministra(eu));
+  const meus = new Set<string>(modulosQueAdministra(eu));
   return !alvo.modulos.some((a) => meus.has(a.modulo) && a.perfil === "ADMIN");
 }
 

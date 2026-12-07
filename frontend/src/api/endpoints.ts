@@ -51,6 +51,7 @@ import type {
   ArquivoAcervoDetalhe, LinhaListaMestra, LinhaMapaAcervo, PaginaAcervo, ResultadoConstrucao, ResumoAcervo,
   SituacaoArquivo,
 } from "../types";
+import type { IntegracaoVisaoClinica, ModuloVisaoClinica } from "../types";
 import { api, requisicao } from "./client";
 
 const json = (corpo: unknown) => JSON.stringify(corpo);
@@ -64,6 +65,12 @@ export const login = (usuario: string, senha: string) =>
   });
 
 export const eu = () => api<Usuario>("/auth/me");
+
+/** Avisa a saída (com a integração ligada, encerra também as sessões na Visão Clínica). Fetch direto, com o token
+ * que estava valendo: não passa pelo aviso de sessão expirada e termina mesmo se a página mudar logo depois. */
+export const avisarSaida = (token: string) =>
+  fetch("/api/auth/sair", { method: "POST", headers: { Authorization: `Bearer ${token}` }, keepalive: true })
+    .then(() => undefined, () => undefined);
 
 /** Conclui o primeiro acesso: nova senha (se a atual é provisória) e registro no conselho (se o cargo exige). */
 export const concluirPrimeiroAcesso = (dados: {
@@ -228,12 +235,21 @@ export const criarUsuario = (dados: {
   cpf?: string;
   /** Opcional: se o cargo exige e ficar vazio, a pessoa informa no primeiro acesso */
   registro?: RegistroConselho;
+  /** Os da Visão Clínica (VC_*) só o MASTER libera */
   modulos: AcessoModulo[];
 }) => api<Usuario>("/usuarios", { method: "POST", body: json(dados) });
 
 // ---------- módulos ----------
 
 export const listarModulos = () => api<ModuloDisponivel[]>("/modulos");
+
+// ---------- Visão Clínica (login único) ----------
+
+export const integracaoVisaoClinica = () => api<IntegracaoVisaoClinica>("/integracao/visao-clinica");
+
+/** Passe de entrada (60 s, uso único): o navegador vai para o endereço devolvido e já entra lá. */
+export const entrarNaVisaoClinica = (destino?: ModuloVisaoClinica) =>
+  api<{ url: string }>("/integracao/visao-clinica/entrar", { method: "POST", body: json({ destino }) });
 
 // ---------- Manutenções Integradas (helpdesk) ----------
 

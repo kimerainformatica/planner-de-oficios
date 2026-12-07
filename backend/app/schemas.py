@@ -133,6 +133,8 @@ def _validar_acessos(modulos: list[AcessoModulo] | None) -> list[AcessoModulo] |
                 raise ValueError("Informe a empresa do técnico")
         elif a.empresa_id is not None:
             raise ValueError("Só o técnico é vinculado a uma empresa")
+        if a.modulo.da_visao_clinica and a.perfil == Perfil.ADMIN and a.modulo != Modulo.VC_AUDITORIAS:
+            raise ValueError("Na Visão Clínica, além de usar, só existe \"aprova relatórios\", no módulo Auditorias")
     return modulos
 
 
@@ -146,7 +148,8 @@ class UsuarioCriar(Esquema):
     cpf: str | None = Field(default=None, max_length=20, description="Confere quem assinou pelo GOV.BR")
     # Registro no conselho: opcional aqui; se o cargo exige e ficar vazio, a pessoa informa no primeiro acesso
     registro: RegistroConselho | None = None
-    modulos: list[AcessoModulo] = []  # módulos habilitados e o papel em cada um
+    # módulos habilitados e o papel em cada um (os da Visão Clínica, VC_*, só o MASTER informa)
+    modulos: list[AcessoModulo] = []
 
     validar_cargo = field_validator("cargo")(_validar_cargo)
     validar_cpf = field_validator("cpf")(_validar_cpf)

@@ -11,11 +11,11 @@ Quem pode o quê:
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
-from app.deps import DbDep, GestorDep, MasterDep
+from app.deps import DbDep, GestorDep, MasterDep, SettingsDep
 from app.models import CargoNome, EmpresaManutencao, Modulo, Perfil, Usuario, UsuarioModulo
 from app.schemas import CargoOut, CargoRenomear, UsuarioAtualizar, UsuarioCriar, UsuarioOut
 from app.seguranca import gerar_hash_senha
-from app.services import cargos
+from app.services import cargos, visao_clinica
 from app.services.auditoria import Acao, campos_legiveis, diferencas, registrar
 from app.services.modulos import eh_admin_em_algum, modulos_que_administra, nome_modulo
 
@@ -32,6 +32,8 @@ def _rotulo_acesso(a: UsuarioModulo) -> str:
         return "operacional"  # nas Manutenções Integradas o cliente é quem abre os chamados
     if a.modulo == Modulo.DOCUMENTOS and a.perfil == Perfil.CLIENTE:
         return "redator"  # em Documentos o cliente redige e assina
+    if a.modulo.da_visao_clinica and a.perfil != Perfil.MASTER:
+        return "aprova relatórios" if a.perfil == Perfil.ADMIN else "usa"
     return ROTULO[a.perfil]
 
 
@@ -75,6 +77,8 @@ def _aplicar_modulos(db, editor: Usuario, alvo: Usuario, pedidos: list) -> None:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empresa do técnico não encontrada ou inativa")
         empresas[a.modulo] = empresa
 
+    if not editor.eh_master and any(m.da_visao_clinica for m in desejado):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só o MASTER libera o acesso à Visão Clínica")
     fora = [m for m in desejado if m not in escopo]
     if fora:
         raise HTTPException(
@@ -203,21 +207,23 @@ def criar(dados: UsuarioCriar, db: DbDep, quem: GestorDep):
     if not dados.master:
         _aplicar_modulos(db, quem, usuario, dados.modulos)
     db.add(usuario)
+    detalhes = {"acessos": _texto_acessos(usuario)}
     registrar(
         db, quem, Acao.USUARIO_CRIADO,
         f"Criou o usuário {dados.nome} ({dados.login}) com acesso a: {_texto_acessos(usuario)}",
-        ref=f"Usuário {dados.login}", detalhes={"acessos": _texto_acessos(usuario)},
+        ref=f"Usuário {dados.login}", detalhes=detalhes,
     )
     db.commit()
     return usuario
 
 
 @router.patch("/{usuario_id}", response_model=UsuarioOut)
-def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorDep):
+def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorDep, settings: SettingsDep):
     usuario = db.get(Usuario, usuario_id)
     if usuario is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
     proprio = usuario.id == quem.id
+    vc_antes = visao_clinica.acessos(usuario)
     muda_cargo = "cargo" in dados.model_fields_set  # ausente mantém; vazio ou null apaga
     mexe_na_conta = muda_cargo or any(v is not None for v in (dados.nome, dados.login, dados.senha, dados.ativo,
                                                               dados.matricula, dados.cpf, dados.registro,
@@ -302,4 +308,11 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
         registrar(db, quem, Acao.USUARIO_ALTERADO, f"Alterou o usuário {usuario.nome} ({campos_legiveis(mudancas)})",
                   ref=f"Usuário {usuario.login}", detalhes=mudancas)
     db.commit()
+    if mudancas:
+        # A Visão Clínica atualiza a pessoa (se estiver vinculada lá). Senha nova, bloqueio ou acesso retirado
+        # encerram as sessões abertas lá, como acontece aqui.
+        vc_depois = visao_clinica.acessos(usuario)
+        perdeu = any(vc_antes[c] and not vc_depois[c] for c in vc_antes)
+        visao_clinica.avisar_mudanca(usuario, settings, encerrar_sessoes=bool(
+            "senha" in mudancas or not usuario.ativo or perdeu))
     return usuario

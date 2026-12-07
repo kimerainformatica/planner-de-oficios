@@ -6,6 +6,9 @@ OFICIOS_CLIENTE = {"modulo": "OFICIOS", "perfil": "CLIENTE"}
 OFICIOS_ADMIN = {"modulo": "OFICIOS", "perfil": "ADMIN"}
 MANUT_CLIENTE = {"modulo": "MANUTENCAO", "perfil": "CLIENTE"}
 MANUT_ADMIN = {"modulo": "MANUTENCAO", "perfil": "ADMIN"}
+# No cadastro (/me, /usuarios) o MASTER tem todos, inclusive os da Visão Clínica; em /api/modulos, só os daqui
+TODOS_DO_MASTER = {"OFICIOS": "MASTER", "MANUTENCAO": "MASTER", "DOCUMENTOS": "MASTER",
+                   "VC_CLINICA": "MASTER", "VC_FATURAMENTO": "MASTER", "VC_AUDITORIAS": "MASTER"}
 
 
 def eu(api, quem):
@@ -35,8 +38,7 @@ def test_cada_usuario_ve_so_os_modulos_habilitados(api, master, admin, ana, mart
     assert lista(marta) == {"MANUTENCAO": "ADMIN", "OFICIOS": "CLIENTE"}
     assert lista(paulo) == {"MANUTENCAO": "CLIENTE", "OFICIOS": "CLIENTE"}
     assert papeis(eu(api, marta)) == {"MANUTENCAO": "ADMIN", "OFICIOS": "CLIENTE"}
-    assert papeis(eu(api, master)) == {"OFICIOS": "MASTER", "MANUTENCAO": "MASTER",
-                                       "DOCUMENTOS": "MASTER"}
+    assert papeis(eu(api, master)) == TODOS_DO_MASTER
 
 
 def test_sem_login_nao_lista_modulos(api):
@@ -101,8 +103,7 @@ def test_so_o_master_cria_administradores_e_masters(api, master, admin, marta):
     r = criar_usuario(api, master, "user_x3", [OFICIOS_ADMIN, MANUT_CLIENTE])
     assert r.status_code == 201 and papeis(r.json()) == {"OFICIOS": "ADMIN", "MANUTENCAO": "CLIENTE"}
     m = criar_usuario(api, master, "user_x4", [OFICIOS_CLIENTE], master=True)  # master ignora a lista de módulos
-    assert m.json()["perfil"] == "MASTER" and papeis(m.json()) == {"OFICIOS": "MASTER", "MANUTENCAO": "MASTER",
-                                                                 "DOCUMENTOS": "MASTER"}
+    assert m.json()["perfil"] == "MASTER" and papeis(m.json()) == TODOS_DO_MASTER
 
 
 def test_modulo_repetido_ou_master_na_lista_e_recusado(api, master):

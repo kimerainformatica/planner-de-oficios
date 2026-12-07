@@ -64,10 +64,28 @@ flowchart LR
 | `construcao.py` | Lê Word, Excel, PDF e digitalizado e monta o texto do documento controlado (seções, tabelas, figuras, capa e histórico); classifica cada arquivo (documento, formulário ou arquivo) e cria o rascunho |
 | `cargos.py` | Cargos da unidade (código, nome da folha de pagamento e grupo; o nome que o MASTER der, guardado em `cargos_nomes`, vale no lugar dele), o catálogo de especialidades dos dentistas, o conselho de classe que cada cargo exige (validação e texto do registro) e a conversão do cargo escrito à mão |
 | `assinatura_govbr.py` | Confere os PDFs assinados no GOV.BR (pyHanko): mesmo documento, assinatura íntegra e certificado da cadeia em `backend/certificados/`, sem internet |
+| `visao_clinica.py` | Integração com a Visão Clínica: acessos de lá, passe de entrada, aviso de mudança, reconciliação periódica (thread iniciada em `__main__.py`) e leitura dos pedidos assinados por ela (conferência de senha) |
 
 ## Módulos
 
 A plataforma é uma base de módulos: **Ofícios** (`OFICIOS`), **Manutenções Integradas** (`MANUTENCAO`) e **Documentos** (`DOCUMENTOS`).
+Os módulos da Visão Clínica (`VC_CLINICA`, `VC_FATURAMENTO`, `VC_AUDITORIAS`; `Modulo.da_visao_clinica`) usam o
+mesmo `usuario_modulos`, mas não têm rotas aqui: o Início mostra cartões que abrem a Visão Clínica com o passe.
+
+### Integração com a Visão Clínica (login único)
+
+O PLANNER ACQUA é o dono dos usuários. A Visão Clínica (Node, outro servidor e outro banco) guarda uma cópia de quem é
+vinculado (`usuarios.planner_id`, `planner_versao`). Todas as mensagens são JWT HS256 com `INTEGRACAO_SEGREDO`,
+60 s e `jti` de uso único:
+
+| `typ` | De → para | Quando |
+|---|---|---|
+| `passe` | Planner → VC (pelo navegador) | Cartão do Início: `/api/auth/planner?passe=…` abre a sessão de lá |
+| `sincronizacao` | Planner → VC (`/api/integracao/usuarios`) | Cadastro mudou ou a pessoa saiu; `encerrar_sessoes` encerra as sessões de lá |
+| `reconciliacao` | Planner → VC (`/api/integracao/reconciliar`) | A cada `INTEGRACAO_RECONCILIAR_MINUTOS` (30 s depois de uma falha): lista completa; quem sumiu fica inativo |
+| `conferir_senha` | VC → Planner (`/api/integracao/visao-clinica/conferir-senha`) | Assinatura de relatório e, na etapa 3, login de quem é vinculado |
+
+`versao` (= `sessao_versao`) sobe quando a senha muda; lá, uma versão maior encerra as sessões abertas.
 
 - **Acesso:** `usuario_modulos` guarda o papel (`ADMIN` ou `CLIENTE`) de cada usuário em cada módulo. `usuarios.perfil` é
   global: `MASTER` (acesso total) ou `CLIENTE`. `Usuario.perfil_no(modulo)`, `tem_acesso(modulo)` e `eh_admin_no(modulo)`
@@ -231,6 +249,7 @@ Decisões importantes:
 | 0022 | Cargos: `usuarios.cargo` passa a ser o código do cargo (40 caracteres); o texto antigo é convertido |
 | 0023 | Primeiro acesso: `usuarios.trocar_senha` e o registro no conselho (`conselho`, `conselho_numero`, `conselho_uf`) |
 | 0024 | Nomes dos cargos: `cargos_nomes` (código → nome dado pelo MASTER; sem linha, vale o padrão) |
+| 0025 | Acessos da Visão Clínica: o enum `usuario_modulos.modulo` ganha `VC_CLINICA`, `VC_FATURAMENTO` e `VC_AUDITORIAS` |
 
 ## Segurança
 
