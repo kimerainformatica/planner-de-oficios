@@ -107,6 +107,14 @@ precisam da empresa).
 | `ACERVO_OCR` | `true` | Lê o texto dos PDFs digitalizados e das imagens com o OCR do Windows (português), na própria máquina. Precisa do Windows 10/11 com o idioma português; sem ele, os digitalizados ficam sem texto |
 | `STORAGE_DIR` | `backend/storage` | Pasta dos documentos (inclui os arquivos dos chamados) |
 | `CORS_ORIGINS` | `["http://localhost:5173"]` | Origens extras liberadas (o servidor de desenvolvimento do Vite). A rede interna já é liberada |
+| `VISAO_CLINICA_URL` | vazio | Endereço da Visão Clínica aberto pelo navegador (ex.: `http://192.168.70.141:3002`). Vazio: integração desligada |
+| `VISAO_CLINICA_URL_INTERNA` | vazio | Endereço que este servidor usa para avisar a Visão Clínica (vazio: o mesmo de cima) |
+| `INTEGRACAO_SEGREDO` | vazio | Chave combinada com a Visão Clínica (a mesma no `server/.env` dela), com 32 caracteres ou mais. Gere como a `JWT_SECRET` |
+| `INTEGRACAO_RECONCILIAR_MINUTOS` | `5` | De quantos em quantos minutos a lista completa de usuários vai para a Visão Clínica (corrige avisos perdidos; 0 desliga) |
+
+**Na Visão Clínica** (`server/.env` dela): `PLANNER_URL` (endereço deste sistema), `INTEGRACAO_SEGREDO` (a mesma
+chave), `PLANNER_URL_INTERNA` (opcional: o endereço que o servidor dela usa para conferir senhas aqui) e
+`LOGIN_UNICO_OBRIGATORIO=1` (opcional, etapa 3: retira as senhas locais de quem é vinculado).
 
 Depois de mudar o `.env`, reinicie o sistema.
 

@@ -202,6 +202,11 @@ Lista de tudo o que foi feito, filtrável por tipo de atividade e período. Cliq
   altera o nome, o login, a senha e a situação de quem usa apenas módulos que ele administra.
 - **Depois do login:** quem tem acesso a mais de um módulo (o master, por exemplo) escolhe o módulo na tela
   **Módulos**. Quem tem só um módulo entra direto nele.
+- **Visão Clínica · mesmo login** (só o MASTER vê): no acesso aos módulos, *Visão Clínica*, *Faturamento Clínico* e
+  *Auditorias* — *Sem acesso* ou *Usa*; em Auditorias também *Usa e aprova os relatórios (diretoria)*. A pessoa vê os
+  cartões da Visão Clínica no Início e entra lá sem digitar a senha de novo. Tirar um acesso, trocar a senha ou
+  bloquear encerra as sessões abertas lá; *Sair* em um dos sistemas sai dos dois. Para assinar um relatório de
+  auditoria lá, a pessoa usa a **senha do PLANNER ACQUA**.
 
 ### Primeiro acesso e Minha conta
 

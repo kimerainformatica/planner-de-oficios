@@ -6,8 +6,8 @@ from fastapi.staticfiles import StaticFiles
 from app.config import BASE_DIR, get_settings
 from app.deps import SettingsDep
 from app.routers import (
-    acervo, anexos, auditoria, auth, dashboard, documentos, documentos_modelos, exclusoes, feriados, lixeira,
-    manutencao, modulos, oficios, preventivas, tipos, usuarios,
+    acervo, anexos, auditoria, auth, dashboard, documentos, documentos_modelos, exclusoes, feriados, integracao,
+    lixeira, manutencao, modulos, oficios, preventivas, tipos, usuarios,
 )
 
 app = FastAPI(
@@ -26,7 +26,7 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
 )
 
-for rota in (auth, usuarios, modulos, oficios, anexos, lixeira, exclusoes, auditoria, dashboard, feriados, tipos,
+for rota in (auth, usuarios, modulos, integracao, oficios, anexos, lixeira, exclusoes, auditoria, dashboard, feriados, tipos,
              manutencao, preventivas, acervo, documentos_modelos, documentos):  # antes de /{documento_id}
     app.include_router(rota.router)
 app.include_router(documentos.publico)

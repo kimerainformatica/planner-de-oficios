@@ -34,11 +34,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [carregando, setCarregando] = useState(() => Boolean(lerToken()));
 
-  const sair = useCallback(() => {
+  const limpar = useCallback(() => {
     salvarToken(null);
     setUsuario(null);
     queryClient.clear(); // não deixa dados de um usuário aparecerem para o próximo
   }, [queryClient]);
+
+  /** A pessoa saiu: com a integração ligada, a sessão dela na Visão Clínica também acaba. */
+  const sair = useCallback(() => {
+    const token = lerToken();
+    if (token) void endpoints.avisarSaida(token);
+    limpar();
+  }, [limpar]);
 
   useEffect(() => {
     // Sessão recusada pela API (tempo esgotado ou senha trocada): a tela de login explica o motivo
@@ -48,15 +55,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         /* sem armazenamento: só não mostra o aviso */
       }
-      sair();
+      limpar();
     });
+    // "Sair" na Visão Clínica volta para cá com ?sair=1: sair de um sai dos dois
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("sair")) {
+      url.searchParams.delete("sair");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      sair();
+      setCarregando(false);
+      return;
+    }
     if (!lerToken()) return;
     endpoints
       .eu()
       .then(setUsuario)
-      .catch(() => sair())
+      .catch(() => limpar())
       .finally(() => setCarregando(false));
-  }, [sair]);
+  }, [limpar, sair]);
 
   const entrar = useCallback(
     async (login: string, senha: string) => {

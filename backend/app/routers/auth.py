@@ -10,7 +10,7 @@ from app.deps import DbDep, SettingsDep, UsuarioDep
 from app.models import Usuario
 from app.schemas import PrimeiroAcesso, RegistroConselho, Token, TrocaSenha, UsuarioOut
 from app.seguranca import criar_token, gerar_hash_senha, verificar_senha
-from app.services import cargos, limite_login
+from app.services import cargos, limite_login, visao_clinica
 from app.services.auditoria import Acao, campos_legiveis, registrar
 
 log = logging.getLogger("planner.login")
@@ -42,6 +42,13 @@ def eu(usuario: UsuarioDep):
     return usuario
 
 
+@router.post("/sair", status_code=status.HTTP_204_NO_CONTENT, summary="Sai do sistema (e da Visão Clínica)")
+def sair(usuario: UsuarioDep, settings: SettingsDep):
+    """A sessão daqui acaba no navegador (o front apaga o token). Com a integração ligada, as sessões da pessoa na
+    Visão Clínica também são encerradas: sair de um sai dos dois (computador compartilhado do setor)."""
+    visao_clinica.avisar_mudanca(usuario, settings, encerrar_sessoes=True)
+
+
 def _conferir_senha_atual(usuario: Usuario, senha_atual: str | None) -> None:
     if not senha_atual or not verificar_senha(senha_atual, usuario.senha_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A senha atual não confere")
@@ -68,12 +75,14 @@ def _gravar_registro(usuario: Usuario, registro: RegistroConselho, mudancas: dic
         mudancas["conselho"] = {"de": antes, "para": usuario.conselho_registro}
 
 
-def _salvar(db, usuario: Usuario, mudancas: dict) -> None:
+def _salvar(db, usuario: Usuario, mudancas: dict, settings) -> None:
     if mudancas:
         registrar(db, usuario, Acao.USUARIO_ALTERADO,
                   f"Alterou o próprio cadastro: {usuario.nome} ({campos_legiveis(mudancas)})",
                   ref=f"Usuário {usuario.login}", detalhes=mudancas)
     db.commit()
+    if mudancas:  # a Visão Clínica recebe o registro novo; a senha nova encerra as sessões abertas lá
+        visao_clinica.avisar_mudanca(usuario, settings, encerrar_sessoes="senha" in mudancas)
 
 
 @router.post("/primeiro-acesso", response_model=Token, summary="Conclui o primeiro acesso")
@@ -91,7 +100,7 @@ def primeiro_acesso(dados: PrimeiroAcesso, usuario: UsuarioDep, db: DbDep, setti
         _trocar_senha(usuario, dados.senha_atual, dados.senha_nova, mudancas)
     if dados.registro and dados.registro.conselho:
         _gravar_registro(usuario, dados.registro, mudancas)
-    _salvar(db, usuario, mudancas)
+    _salvar(db, usuario, mudancas, settings)
     return Token(
         access_token=criar_token(usuario.id, usuario.perfil.value, usuario.sessao_versao, settings),
         usuario=UsuarioOut.model_validate(usuario),
@@ -103,7 +112,7 @@ def trocar_senha(dados: TrocaSenha, usuario: UsuarioDep, db: DbDep, settings: Se
     """Pede a senha atual. Encerra as sessões abertas em outros computadores e devolve um token novo."""
     mudancas: dict = {}
     _trocar_senha(usuario, dados.senha_atual, dados.senha_nova, mudancas)
-    _salvar(db, usuario, mudancas)
+    _salvar(db, usuario, mudancas, settings)
     return Token(
         access_token=criar_token(usuario.id, usuario.perfil.value, usuario.sessao_versao, settings),
         usuario=UsuarioOut.model_validate(usuario),
@@ -111,7 +120,7 @@ def trocar_senha(dados: TrocaSenha, usuario: UsuarioDep, db: DbDep, settings: Se
 
 
 @router.put("/registro", response_model=UsuarioOut, summary="Atualiza o próprio registro no conselho")
-def atualizar_registro(dados: RegistroConselho, usuario: UsuarioDep, db: DbDep):
+def atualizar_registro(dados: RegistroConselho, usuario: UsuarioDep, db: DbDep, settings: SettingsDep):
     """O registro no conselho de classe (conselho, número e UF). Quem tem um cargo que exige registro não pode
     apagá-lo; só trocar."""
     if not dados.conselho and cargos.conselhos_exigidos(usuario.cargo):
@@ -122,5 +131,5 @@ def atualizar_registro(dados: RegistroConselho, usuario: UsuarioDep, db: DbDep):
     elif usuario.conselho_registro:
         mudancas["conselho"] = {"de": usuario.conselho_registro, "para": None}
         usuario.conselho = usuario.conselho_numero = usuario.conselho_uf = None
-    _salvar(db, usuario, mudancas)
+    _salvar(db, usuario, mudancas, settings)
     return usuario

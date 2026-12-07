@@ -45,6 +45,18 @@ class Modulo(str, enum.Enum):
     OFICIOS = "OFICIOS"  # módulo Ofícios
     MANUTENCAO = "MANUTENCAO"  # Manutenções Integradas
     DOCUMENTOS = "DOCUMENTOS"  # Documentos: planner dos documentos da instituição (ofícios, memorandos…)
+    # Módulos da Visão Clínica (outra aplicação, login único; migração 0025). Só o MASTER libera. CLIENTE = usa;
+    # ADMIN só existe em Auditorias e quer dizer "aprova os relatórios". Abrem pelo passe (services/visao_clinica.py).
+    VC_CLINICA = "VC_CLINICA"
+    VC_FATURAMENTO = "VC_FATURAMENTO"
+    VC_AUDITORIAS = "VC_AUDITORIAS"
+
+    @property
+    def da_visao_clinica(self) -> bool:
+        return self in MODULOS_VISAO_CLINICA
+
+
+MODULOS_VISAO_CLINICA = (Modulo.VC_CLINICA, Modulo.VC_FATURAMENTO, Modulo.VC_AUDITORIAS)
 
 
 class StatusSolicitacao(str, enum.Enum):

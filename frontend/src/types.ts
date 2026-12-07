@@ -26,10 +26,13 @@ export interface TipoInfo {
 export type Destinatario = "SES" | "ACQUA" | "OUTROS";
 
 export type Modulo = "OFICIOS" | "MANUTENCAO" | "DOCUMENTOS";
+/** Módulos da Visão Clínica (login único) no mesmo cadastro de acessos. Só o MASTER libera; CLIENTE = usa;
+ * ADMIN só em Auditorias = aprova os relatórios. Abrem pelo passe, não por uma rota daqui. */
+export type ModuloVC = "VC_CLINICA" | "VC_FATURAMENTO" | "VC_AUDITORIAS";
 
 /** Papel do usuário em um módulo (o MASTER aparece como MASTER em todos). */
 export interface AcessoModulo {
-  modulo: Modulo;
+  modulo: Modulo | ModuloVC;
   perfil: Perfil;
   /** Empresa do técnico (só TECNICO). */
   empresa_id?: number | null;
@@ -63,6 +66,14 @@ export interface Usuario {
   /** Senha provisória: troca obrigatória no próximo acesso */
   trocar_senha: boolean;
   modulos: AcessoModulo[];
+}
+
+export type ModuloVisaoClinica = "clinica" | "faturamento" | "auditorias";
+
+/** GET /integracao/visao-clinica: ligada no servidor e os cartões que a pessoa vê no Início. */
+export interface IntegracaoVisaoClinica {
+  ligada: boolean;
+  modulos: { modulo: ModuloVisaoClinica; nome: string; descricao: string }[];
 }
 
 /** Cargo da unidade (GET /usuarios/cargos). Só identifica a pessoa: não dá acesso a nada. */

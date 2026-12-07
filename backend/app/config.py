@@ -67,9 +67,26 @@ class Settings(BaseSettings):
         r"|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})(:\d+)?$"
     )
 
+    # Integração com a Visão Clínica (login único): o PLANNER ACQUA é o dono dos usuários e entrega a quem tem
+    # acesso um passe assinado para entrar lá. VISAO_CLINICA_URL é o endereço que o navegador abre
+    # (ex.: http://192.168.70.141:3002); VISAO_CLINICA_URL_INTERNA, o que este servidor usa para avisar a Visão
+    # Clínica das mudanças de usuário (vazio: o mesmo). INTEGRACAO_SEGREDO é a chave combinada entre os dois
+    # servidores (a mesma no server/.env da Visão Clínica), com 32 caracteres ou mais. Vazios: integração desligada.
+    visao_clinica_url: str = ""
+    visao_clinica_url_interna: str = ""
+    integracao_segredo: str = ""
+    # De quantos em quantos minutos a lista completa de usuários vai para a Visão Clínica (corrige avisos perdidos);
+    # 0 desliga. Se a Visão Clínica não responder, tenta de novo a cada 30 s.
+    integracao_reconciliar_minutos: int = 5
+
     @property
     def chave_jwt_insegura(self) -> bool:
         return self.jwt_secret == "troque-esta-chave" or len(self.jwt_secret) < 32
+
+    @property
+    def integracao_visao_clinica(self) -> bool:
+        """A integração está ligada: endereço da Visão Clínica e uma chave combinada de pelo menos 32 caracteres."""
+        return bool(self.visao_clinica_url.strip()) and len(self.integracao_segredo) >= 32
 
 
 @lru_cache

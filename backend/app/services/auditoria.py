@@ -82,6 +82,7 @@ NOME_CAMPO = {
     "matricula": "matrícula",
     "conselho": "registro no conselho",
     "trocar_senha": "troca de senha no próximo acesso",
+    "visao_clinica": "acesso à Visão Clínica",
     "nome_curto": "nome curto",
     "exige_entrega": "exige entrega",
     "ordem": "ordem",
