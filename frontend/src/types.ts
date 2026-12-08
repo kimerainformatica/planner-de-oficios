@@ -63,6 +63,8 @@ export interface Usuario {
   conselhos_exigidos: string[];
   /** O cargo exige registro e o cadastro não tem: pedido no próximo acesso */
   conselho_pendente: boolean;
+  /** O cadastro não tem o CPF: pedido no próximo acesso (2.10; o técnico terceirizado não precisa) */
+  cpf_pendente: boolean;
   /** Senha provisória: troca obrigatória no próximo acesso */
   trocar_senha: boolean;
   /** Hierarquia (2.8): o setor da pessoa e o nível dela (o gravado ou o do cargo) */

@@ -440,7 +440,7 @@ function ModalUsuario({ usuario, aoFechar }: { usuario: Usuario | null; aoFechar
               onChange={(e) => setMatricula(e.target.value)} />}
           </Campo>
           <Campo rotulo="CPF"
-            dica={`Só para conferir quem assinou os ofícios pelo GOV.BR.${usuario?.cpf_mascarado ? " Deixe em branco para manter o atual." : ""}`}>
+            dica={`Identifica a pessoa e confere quem assinou pelo GOV.BR. Sem ele, a pessoa informa no próximo acesso.${usuario?.cpf_mascarado ? " Deixe em branco para manter o atual." : ""}`}>
             {(id) => <input id={id} className="input" maxLength={14} inputMode="numeric" autoComplete="off" value={cpf}
               placeholder={usuario?.cpf_mascarado ?? "000.000.000-00"} disabled={!contaLiberada || removerCpf}
               onChange={(e) => setCpf(e.target.value)} />}

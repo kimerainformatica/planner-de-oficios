@@ -76,11 +76,13 @@ export const avisarSaida = (token: string) =>
   fetch("/api/auth/sair", { method: "POST", headers: { Authorization: `Bearer ${token}` }, keepalive: true })
     .then(() => undefined, () => undefined);
 
-/** Conclui o primeiro acesso: nova senha (se a atual é provisória) e registro no conselho (se o cargo exige). */
+/** Conclui o primeiro acesso: nova senha (se a atual é provisória), registro no conselho (se o cargo exige) e CPF
+ * (se o cadastro não tem). */
 export const concluirPrimeiroAcesso = (dados: {
   senha_atual?: string;
   senha_nova?: string;
   registro?: RegistroConselho;
+  cpf?: string;
 }) => api<Token>("/auth/primeiro-acesso", { method: "POST", body: json(dados) });
 
 /** Troca a própria senha (encerra as outras sessões; devolve um token novo). */

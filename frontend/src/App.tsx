@@ -53,8 +53,8 @@ function Protegido() {
   const { usuario, carregando } = useAuth();
   if (carregando) return <Carregando texto="Verificando sessão…" />;
   if (!usuario) return <Navigate to="/login" replace />;
-  // Senha provisória ou registro no conselho faltando: nada abre antes de concluir o primeiro acesso
-  if (usuario.trocar_senha || usuario.conselho_pendente) return <PrimeiroAcesso />;
+  // Senha provisória, registro no conselho ou CPF faltando: nada abre antes de concluir o primeiro acesso
+  if (usuario.trocar_senha || usuario.conselho_pendente || usuario.cpf_pendente) return <PrimeiroAcesso />;
   return <Outlet />;
 }
 
