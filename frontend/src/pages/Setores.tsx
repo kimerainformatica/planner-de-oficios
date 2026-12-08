@@ -27,9 +27,9 @@ const NIVEIS: NivelHierarquia[] = ["AUXILIAR", "SUPERVISOR", "COORDENADOR", "DIR
 /** O que cada nível vê e faz (o resumo que o MASTER consulta ao montar a hierarquia). */
 const REGRAS: { nivel: NivelHierarquia; texto: string }[] = [
   { nivel: "AUXILIAR", texto: "vê e altera só os próprios ofícios e documentos; memorando e ofício precisam do “De acordo” de quem está acima." },
-  { nivel: "SUPERVISOR", texto: "também acompanha (sem alterar) os ofícios e documentos do seu setor e dos setores abaixo, e dá o “De acordo” da equipe." },
-  { nivel: "COORDENADOR", texto: "tudo do supervisor e ainda decide os pedidos de exclusão de ofício da equipe." },
-  { nivel: "DIRETOR", texto: "tudo do coordenador e assina por último o ofício externo (Aprovação da Direção)." },
+  { nivel: "SUPERVISOR", texto: "responsável pelo setor: acompanha (sem alterar) os ofícios e documentos do seu setor e dos de baixo e dá o “De acordo” da equipe." },
+  { nivel: "COORDENADOR", texto: "administrador do seu setor: tudo do supervisor e ainda altera, corrige e exclui direto os ofícios do setor e decide os pedidos de exclusão da equipe." },
+  { nivel: "DIRETOR", texto: "só aprova: assina por último a Aprovação da Direção de qualquer documento (um ou mais diretores por documento) e acompanha, sem alterar, o que é feito abaixo dele. Não dá o “De acordo” nem decide exclusões." },
 ];
 
 type Edicao = { setor: Setor | null; pai: Setor | null };
@@ -114,9 +114,9 @@ export function Setores() {
           ))}
         </ul>
         <p className="texto-suave">
-          O ofício externo é assinado por quem escreveu, recebe o “De acordo” do chefe imediato e é assinado por
-          último por um diretor. O memorando precisa do “De acordo” de quem está acima. O nível vem do cargo; ajuste
-          na tabela de pessoas quando alguém tiver um nível diferente do cargo.
+          Todo documento é aprovado por um ou mais diretores, quaisquer, que assinam por último. Memorando e ofício
+          também precisam do “De acordo” do supervisor ou coordenador acima de quem escreveu (o chefe imediato). O
+          nível vem do cargo; ajuste na tabela de pessoas quando alguém tiver um nível diferente do cargo.
         </p>
       </section>
 

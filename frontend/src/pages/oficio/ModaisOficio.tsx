@@ -157,7 +157,7 @@ export function AvisoExclusao({
     <section className="aviso-exclusao" role="status">
       <div>
         <strong>Exclusão solicitada</strong> por {pedido.solicitante_nome} em {dataHora(pedido.criado_em)} — aguardando
-        a decisão do administrador ou do coordenador/diretor do setor.
+        a decisão do administrador ou do coordenador do setor.
         <p className="texto-suave">Motivo: {pedido.motivo}</p>
       </div>
       <div className="grupo">

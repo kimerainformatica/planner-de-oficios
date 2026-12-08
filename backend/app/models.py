@@ -761,7 +761,7 @@ class StatusDocumento(str, enum.Enum):
 class PapelAssinatura(str, enum.Enum):
     ELABORADOR = "ELABORADOR"  # quem elaborou (o autor)
     VALIDADOR = "VALIDADOR"  # o "De acordo" (o chefe imediato)
-    APROVADOR = "APROVADOR"  # o diretor que assina por último o ofício externo (migração 0026)
+    APROVADOR = "APROVADOR"  # um diretor que aprova o documento, por último (0026; 2.9: um ou mais, em todos)
 
 
 class FormaAssinatura(str, enum.Enum):
@@ -884,12 +884,7 @@ class Documento(Base):
     validador_nome: Mapped[str | None] = mapped_column(String(120))
     validador_cargo: Mapped[str | None] = mapped_column(String(120))
     validador_ident: Mapped[str | None] = mapped_column(String(30))
-    # Ofício externo: o diretor que assina por último, depois de quem elaborou e do De acordo (migração 0026)
-    aprovador_id: Mapped[int | None] = mapped_column(
-        ForeignKey("usuarios.id", ondelete="SET NULL", name="fk_documento_aprovador"), index=True)
-    aprovador_nome: Mapped[str | None] = mapped_column(String(120))
-    aprovador_cargo: Mapped[str | None] = mapped_column(String(120))
-    aprovador_ident: Mapped[str | None] = mapped_column(String(30))
+    # A aprovação da Direção (um ou mais diretores, que assinam por último) fica em `aprovadores` (2.9, 0027)
 
     codigo: Mapped[str | None] = mapped_column(String(12), unique=True)  # código de verificação
     hash_conteudo: Mapped[str | None] = mapped_column(String(64))
@@ -925,7 +920,6 @@ class Documento(Base):
 
     autor: Mapped[Usuario] = relationship(foreign_keys=[autor_id], lazy="joined")
     validador: Mapped[Usuario | None] = relationship(foreign_keys=[validador_id], lazy="joined")
-    aprovador: Mapped[Usuario | None] = relationship(foreign_keys=[aprovador_id], lazy="joined")
     cancelado_por: Mapped[Usuario | None] = relationship(foreign_keys=[cancelado_por_id])
     oficio: Mapped[Oficio | None] = relationship(lazy="joined")
     modelo: Mapped[ModeloDocumento] = relationship(lazy="joined")
@@ -933,6 +927,10 @@ class Documento(Base):
     concluido_por: Mapped[Usuario | None] = relationship(foreign_keys=[concluido_por_id])
     assinaturas: Mapped[list["AssinaturaDocumento"]] = relationship(
         back_populates="documento", cascade="all, delete-orphan", lazy="selectin", order_by="AssinaturaDocumento.id"
+    )
+    aprovadores: Mapped[list["AprovadorDocumento"]] = relationship(
+        back_populates="documento", cascade="all, delete-orphan", lazy="selectin",
+        order_by="AprovadorDocumento.ordem"
     )
     # Controlado emitido: o item dele no acervo (lista mestra)
     item_acervo: Mapped["ArquivoAcervo | None"] = relationship(
@@ -967,12 +965,31 @@ class Documento(Base):
         return f"{nome} nº {self.numero_formatado}"
 
 
+class AprovadorDocumento(Base):
+    """Aprovação da Direção (2.9, migração 0027): um diretor que aprova o documento. Todo documento tem um ou mais;
+    eles assinam depois de quem elaborou e do De acordo. Nome, cargo e ID saem no bloco como foram gravados aqui."""
+
+    __tablename__ = "documento_aprovadores"
+    __table_args__ = (UniqueConstraint("documento_id", "usuario_id", name="uk_aprovador_usuario"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    documento_id: Mapped[int] = mapped_column(ForeignKey("documentos.id", ondelete="CASCADE"))
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), index=True)
+    ordem: Mapped[int] = mapped_column(SmallInteger, default=0)
+    nome: Mapped[str] = mapped_column(String(120))
+    cargo: Mapped[str | None] = mapped_column(String(120))
+    ident: Mapped[str | None] = mapped_column(String(30))
+
+    documento: Mapped["Documento"] = relationship(back_populates="aprovadores")
+    usuario: Mapped[Usuario | None] = relationship(lazy="joined")
+
+
 class AssinaturaDocumento(Base):
     """Assinatura eletrônica: feita no app (login + senha confirmada na hora) ou no GOV.BR (certificado conferido no
-    PDF enviado). Guarda como o bloco saiu."""
+    PDF enviado). Guarda como o bloco saiu. Um por papel; na Aprovação da Direção, um por diretor (2.9)."""
 
     __tablename__ = "documento_assinaturas"
-    __table_args__ = (UniqueConstraint("documento_id", "papel", name="uk_assinatura_papel"),)
+    __table_args__ = (UniqueConstraint("documento_id", "papel", "usuario_id", name="uk_assinatura_papel_usuario"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     documento_id: Mapped[int] = mapped_column(ForeignKey("documentos.id", ondelete="CASCADE"))

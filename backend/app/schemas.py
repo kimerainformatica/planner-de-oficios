@@ -369,6 +369,8 @@ class OficioOut(Esquema):
     nivel_alerta: NivelAlerta | None
     anexos: list[AnexoOut]
     pode_alterar: bool = True  # False: a pessoa acompanha o ofício pela equipe (é de alguém do setor dela)
+    # 2.9: correções e exclusão direta (o administrador do módulo ou o coordenador do setor de quem cadastrou)
+    pode_administrar: bool = False
 
 
 class SolicitacaoOut(Esquema):

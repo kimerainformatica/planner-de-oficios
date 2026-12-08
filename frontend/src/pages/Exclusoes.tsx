@@ -36,8 +36,8 @@ export function Exclusoes() {
             {ehAdmin
               ? "Clientes não excluem ofícios diretamente: o pedido chega aqui para aprovação."
               : decideEquipe
-                ? "Os pedidos da sua equipe chegam aqui para você aprovar ou recusar; os seus vão para quem está acima de você ou para o administrador."
-                : "Seus pedidos de exclusão e a decisão do administrador ou do coordenador/diretor do seu setor."}
+                ? "Os pedidos da sua equipe chegam aqui para você aprovar ou recusar. Como coordenador, você exclui direto os ofícios do seu setor (os seus também), sem pedir."
+                : "Seus pedidos de exclusão e a decisão do administrador ou do coordenador do seu setor."}
           </p>
         </div>
         <div className="segmentado" role="tablist">

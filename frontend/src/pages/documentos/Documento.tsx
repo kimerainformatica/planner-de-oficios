@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, BadgeCheck, Ban, CircleCheckBig, Copy, Download, ExternalLink, FileCheck2, Hourglass, ImagePlus, RefreshCw,
-  RotateCcw, Signature, Trash2, Upload,
+  RotateCcw, Signature, Trash2, Upload, X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -14,7 +14,8 @@ import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { Botao, Campo, Carregando, ErroBox, Modal } from "../../components/ui";
 import type {
-  CamposDocumento, ControleDocumento, Destinatario, Documento as Doc, FormaAssinatura, PapelAssinatura,
+  AprovadorDocumento, CamposDocumento, ControleDocumento, Destinatario, Documento as Doc, FormaAssinatura,
+  PapelAssinatura,
 } from "../../types";
 import { salvarArquivo } from "../../utils/arquivo";
 import { data, dataHora, ROTULO_DESTINATARIO } from "../../utils/formato";
@@ -23,8 +24,7 @@ import { abrirEmNovaAba, CartaoOrganizacao, ROTULO_FORMA, SeloEtapa, URL_ASSINAD
 const CAMPOS: (keyof CamposDocumento)[] = [
   "assunto", "vocativo", "corpo", "fecho", "dest_tratamento", "dest_nome", "dest_cargo", "dest_endereco", "de", "para",
   "registrar_no_planner", "oficio_tipo", "destinatario_tipo", "destinatario_setor", "elaborador_cargo", "elaborador_ident", "validador_id",
-  "validador_nome", "validador_cargo", "validador_ident", "forma_assinatura", "controle",
-  "aprovador_id", "aprovador_cargo", "aprovador_ident",
+  "validador_nome", "validador_cargo", "validador_ident", "forma_assinatura", "controle", "aprovadores",
 ];
 
 function camposDe(d: Doc): CamposDocumento {
@@ -113,7 +113,8 @@ function CartaoControle({ controle, aoMudar, meses, capa }: {
           onChange={(e) => muda("alteracao")(e.target.value)} />}
       </Campo>
       {capa && (
-        <Campo rotulo="Aprovação" dica="Quem aprova este documento, um por linha: “Nome | Cargo”. Vazio: os do modelo.">
+        <Campo rotulo="Aprovação (texto)"
+          dica="Só para quem não assina no app: um por linha, “Nome | Cargo”. Com diretores na Aprovação da Direção (abaixo), a capa mostra eles. Vazio: os do modelo.">
           {(i) => <textarea id={i} className="input" rows={3} maxLength={2000} value={controle.aprovadores ?? ""}
             placeholder="Nome do diretor | Diretor Geral" onChange={(e) => muda("aprovadores")(e.target.value)} />}
         </Campo>
@@ -153,9 +154,8 @@ function Editor({ doc }: { doc: Doc }) {
   const [descartando, setDescartando] = useState(false);
   const tipos = useQuery({ queryKey: ["tipos"], queryFn: listarTipos, enabled: doc.integra_planner && doc.usa_planner });
   const assinantes = useQuery({ queryKey: ["assinantes", "validador"], queryFn: () => listarAssinantes() });
-  // ofício externo: o diretor que assina por último (2.8)
-  const diretores = useQuery({ queryKey: ["assinantes", "aprovador"], queryFn: () => listarAssinantes("aprovador"),
-    enabled: externo });
+  // a Aprovação da Direção (2.9: todo documento, um ou mais diretores, que assinam por último)
+  const diretores = useQuery({ queryKey: ["assinantes", "aprovador"], queryFn: () => listarAssinantes("aprovador") });
 
   const salvar = useMutation({
     mutationFn: (dados: CamposDocumento) => {
@@ -174,8 +174,8 @@ function Editor({ doc }: { doc: Doc }) {
           ? { validador_id: novo.validador_id, validador_nome: novo.validador_nome,
               validador_cargo: novo.validador_cargo, validador_ident: novo.validador_ident }
           : {}),
-        ...(antes.aprovador_id !== enviado.aprovador_id
-          ? { aprovador_id: novo.aprovador_id, aprovador_cargo: novo.aprovador_cargo, aprovador_ident: novo.aprovador_ident }
+        ...(JSON.stringify(antes.aprovadores) !== JSON.stringify(enviado.aprovadores)
+          ? { aprovadores: novo.aprovadores }
           : {}),
       };
       salvo.current = JSON.stringify({ ...enviado, ...sinc });
@@ -208,6 +208,9 @@ function Editor({ doc }: { doc: Doc }) {
   }
 
   const escolhaDeAcordo = f.validador_id ? String(f.validador_id) : f.validador_nome !== null ? "outra" : "";
+  const diretoresLivres = diretores.data?.filter((p) => !f.aprovadores.some((a) => a.usuario_id === p.id)) ?? [];
+  const mudaDiretor = (n: number, valor: Partial<AprovadorDocumento>) =>
+    muda("aprovadores")(f.aprovadores.map((a, k) => (k === n ? { ...a, ...valor } : a)));
   const acimaDeMim = assinantes.data?.filter((p) => p.acima) ?? [];
   const outrasPessoas = assinantes.data?.filter((p) => !p.acima) ?? [];
 
@@ -476,44 +479,49 @@ function Editor({ doc }: { doc: Doc }) {
                 </Campo>
               </div>
             )}
-            {externo && ((diretores.data?.length ?? 0) > 0 || f.aprovador_id) && (
+            {((diretores.data?.length ?? 0) > 0 || f.aprovadores.length > 0) && (
               <>
                 <h3 className="subtitulo-secao">Aprovação da Direção</h3>
                 <p className="texto-suave">
                   {atual.diretor_obrigatorio
-                    ? "Obrigatório no ofício externo: um diretor assina por último, depois de quem elaborou e do “De acordo”."
-                    : "Dispensada: quem elaborou ou quem dá o “De acordo” já é diretor."}
+                    ? "Obrigatória: um ou mais diretores aprovam o documento e assinam por último, depois de quem elaborou e do “De acordo”."
+                    : "Dispensada: não há outro diretor no módulo Documentos."}
                 </p>
-                <div className="grade-3">
-                  <Campo rotulo={atual.diretor_obrigatorio ? "Diretor *" : "Diretor"}>
+                {f.aprovadores.map((a, n) => (
+                  <div className="grade-3 linha-diretor" key={a.usuario_id ?? n}>
+                    <Campo rotulo={n === 0 ? "Diretor" : `Diretor ${n + 1}`}>
+                      {(i) => <input id={i} className="input" value={a.nome} readOnly disabled />}
+                    </Campo>
+                    <Campo rotulo="Cargo *">
+                      {(i) => <input id={i} className="input" maxLength={120} value={a.cargo ?? ""}
+                        onChange={(e) => mudaDiretor(n, { cargo: e.target.value })} />}
+                    </Campo>
+                    <div className="campo-com-acao">
+                      <Campo rotulo={doc.modelo.rotulo_ident || "Matrícula"}>
+                        {(i) => <input id={i} className="input" maxLength={30} value={a.ident ?? ""}
+                          onChange={(e) => mudaDiretor(n, { ident: e.target.value })} />}
+                      </Campo>
+                      <button type="button" className="btn-icone" title={`Tirar ${a.nome}`} aria-label={`Tirar ${a.nome}`}
+                        onClick={() => muda("aprovadores")(f.aprovadores.filter((_, k) => k !== n))}>
+                        <X size={16} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {diretoresLivres.length > 0 && f.aprovadores.length < 9 && (
+                  <Campo rotulo={f.aprovadores.length ? "Acrescentar outro diretor" : atual.diretor_obrigatorio ? "Diretor *" : "Diretor"}>
                     {(i) => (
-                      <select id={i} className="input" value={f.aprovador_id ?? ""} onChange={(e) => {
-                        const v = e.target.value;
-                        const p = diretores.data?.find((x) => x.id === Number(v));
-                        setF((a) => ({ ...a, aprovador_id: v ? Number(v) : null, aprovador_cargo: p?.cargo ?? null,
-                          aprovador_ident: p?.matricula ?? null }));
+                      <select id={i} className="input" value="" onChange={(e) => {
+                        const p = diretoresLivres.find((x) => x.id === Number(e.target.value));
+                        if (p) muda("aprovadores")([...f.aprovadores,
+                          { usuario_id: p.id, nome: p.nome, cargo: p.cargo ?? null, ident: p.matricula ?? null }]);
                       }}>
-                        <option value="">{atual.diretor_obrigatorio ? "Escolha o diretor" : "Sem assinatura da Direção"}</option>
-                        {diretores.data?.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` · ${p.cargo}` : ""}</option>)}
-                        {f.aprovador_id && !diretores.data?.some((p) => p.id === f.aprovador_id) && (
-                          <option value={f.aprovador_id}>{atual.aprovador_nome ?? "Diretor escolhido"}</option>
-                        )}
+                        <option value="">{f.aprovadores.length ? "Escolha para acrescentar" : "Escolha o diretor"}</option>
+                        {diretoresLivres.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` · ${p.cargo}` : ""}</option>)}
                       </select>
                     )}
                   </Campo>
-                  {f.aprovador_id && (
-                    <>
-                      <Campo rotulo="Cargo *">
-                        {(i) => <input id={i} className="input" maxLength={120} value={f.aprovador_cargo ?? ""}
-                          onChange={(e) => muda("aprovador_cargo")(e.target.value)} />}
-                      </Campo>
-                      <Campo rotulo={doc.modelo.rotulo_ident || "Matrícula"}>
-                        {(i) => <input id={i} className="input" maxLength={30} value={f.aprovador_ident ?? ""}
-                          onChange={(e) => muda("aprovador_ident")(e.target.value)} />}
-                      </Campo>
-                    </>
-                  )}
-                </div>
+                )}
               </>
             )}
           </section>
@@ -627,11 +635,15 @@ function Visao({ doc }: { doc: Doc }) {
     onSuccess: (d) => { atualizar(d); avisar(`${d.titulo} reaberto.`); },
     onError: (e) => avisar(e.message, "erro"),
   });
-  const feitas = new Map(doc.assinaturas.map((a) => [a.papel, a]));
-  const blocos: { papel: PapelAssinatura; nome: string; cargo: string | null }[] = [
-    { papel: "ELABORADOR", nome: doc.elaborador_nome, cargo: doc.elaborador_cargo },
-    ...(doc.validador_nome ? [{ papel: "VALIDADOR" as const, nome: doc.validador_nome, cargo: doc.validador_cargo }] : []),
-    ...(doc.aprovador_nome ? [{ papel: "APROVADOR" as const, nome: doc.aprovador_nome, cargo: doc.aprovador_cargo }] : []),
+  // na Direção, uma assinatura por diretor
+  const chave = (papel: PapelAssinatura, usuarioId: number | null) => (papel === "APROVADOR" ? `${papel}-${usuarioId}` : papel);
+  const feitas = new Map(doc.assinaturas.map((a) => [chave(a.papel, a.usuario_id), a]));
+  const blocos: { papel: PapelAssinatura; nome: string; cargo: string | null; chave: string }[] = [
+    { papel: "ELABORADOR", nome: doc.elaborador_nome, cargo: doc.elaborador_cargo, chave: "ELABORADOR" },
+    ...(doc.validador_nome
+      ? [{ papel: "VALIDADOR" as const, nome: doc.validador_nome, cargo: doc.validador_cargo, chave: "VALIDADOR" }] : []),
+    ...doc.aprovadores.map((a) => ({ papel: "APROVADOR" as const, nome: a.nome, cargo: a.cargo,
+      chave: chave("APROVADOR", a.usuario_id) })),
   ];
 
   return (
@@ -721,9 +733,9 @@ function Visao({ doc }: { doc: Doc }) {
             <h2 className="titulo-secao">Assinaturas</h2>
             <ul className="lista-assinaturas">
               {blocos.map((b) => {
-                const a = feitas.get(b.papel);
+                const a = feitas.get(b.chave);
                 return (
-                  <li key={b.papel}>
+                  <li key={b.chave}>
                     <span className="assinatura-icone" aria-hidden>{a ? <BadgeCheck size={20} /> : <Hourglass size={18} />}</span>
                     <div>
                       <strong>{b.nome}</strong>{b.cargo && <span className="texto-suave"> · {b.cargo}</span>}
@@ -817,7 +829,10 @@ function ModalAssinar({ doc, papel, aoFechar, aoAssinar }: {
 }) {
   const [senha, setSenha] = useState("");
   const assinar = useMutation({ mutationFn: () => assinarDocumento(doc.id, senha), onSuccess: (d) => { aoAssinar(d); aoFechar(); } });
-  const nome = papel === "ELABORADOR" ? doc.elaborador_nome : papel === "APROVADOR" ? doc.aprovador_nome : doc.validador_nome;
+  const { usuario } = useAuth();
+  const nome = papel === "ELABORADOR" ? doc.elaborador_nome
+    : papel === "APROVADOR" ? doc.aprovadores.find((a) => a.usuario_id === usuario?.id)?.nome ?? usuario?.nome
+      : doc.validador_nome;
   return (
     <Modal titulo={`Assinar o ${doc.titulo}`} aoFechar={aoFechar}>
       <form className="formulario" onSubmit={(e) => { e.preventDefault(); assinar.mutate(); }}>

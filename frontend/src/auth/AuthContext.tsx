@@ -105,7 +105,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ehMaster: usuario?.perfil === "MASTER",
       ehGestor: ehGestor(usuario),
       veEquipe: !!usuario?.ve_equipe,
-      decideEquipe: !!usuario?.ve_equipe && (usuario?.nivel === "COORDENADOR" || usuario?.nivel === "DIRETOR"),
+      // 2.9: o coordenador administra o seu setor (decide as exclusões da equipe); o diretor só acompanha
+      decideEquipe: !!usuario?.ve_equipe && usuario?.nivel === "COORDENADOR",
       modulos: usuario ? MODULOS.filter((m) => temAcesso(usuario, m.modulo)).map((m) => m.modulo) : [],
       papelNo: (m: Modulo) => papelNo(usuario, m),
       ehAdminNo: (m: Modulo) => ehAdminNo(usuario, m),

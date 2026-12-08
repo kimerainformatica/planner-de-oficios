@@ -46,9 +46,16 @@ def escopo(usuario: Usuario) -> ColumnElement[bool]:
     return or_(Oficio.dono_id == usuario.id, hierarquia.da_equipe(Oficio.dono_id, usuario))
 
 
+def pode_administrar(oficio: Oficio, usuario: Usuario) -> bool:
+    """Correções, desfazer etapa e exclusão direta: o administrador do módulo e, no setor dele e nos de baixo, o
+    coordenador (2.9: o coordenador é o administrador do seu setor; os ofícios dele inclusive)."""
+    return usuario.eh_admin_no(Modulo.OFICIOS) or hierarquia.administra_pessoa(usuario, oficio.dono)
+
+
 def pode_alterar(oficio: Oficio, usuario: Usuario) -> bool:
-    """Ver não é alterar: dados, respostas, anexos e pedido de exclusão continuam com o dono (ou o admin)."""
-    return oficio.dono_id == usuario.id or usuario.eh_admin_no(Modulo.OFICIOS)
+    """Ver não é alterar: dados, respostas, anexos e pedido de exclusão ficam com o dono, o administrador e o
+    coordenador do setor do dono. O supervisor e o diretor só acompanham."""
+    return oficio.dono_id == usuario.id or pode_administrar(oficio, usuario)
 
 
 def buscar_oficio(db: Session, oficio_id: int, usuario: Usuario, detalhe: bool = False,
@@ -68,8 +75,17 @@ def buscar_oficio(db: Session, oficio_id: int, usuario: Usuario, detalhe: bool =
     if oficio is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ofício não encontrado")
     if alterar and not pode_alterar(oficio, usuario):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Você acompanha este ofício pela sua equipe: só quem cadastrou, "
+                                                       "o coordenador do setor ou o administrador altera")
+    return oficio
+
+
+def buscar_para_administrar(db: Session, oficio_id: int, usuario: Usuario) -> Oficio:
+    """O ofício para uma correção ou exclusão direta: o administrador ou o coordenador do setor de quem cadastrou."""
+    oficio = buscar_oficio(db, oficio_id, usuario, detalhe=True)
+    if not pode_administrar(oficio, usuario):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
-                            "Você acompanha este ofício pela sua equipe: só quem cadastrou (ou o administrador) altera")
+                            "Ação permitida apenas para o administrador ou o coordenador do setor")
     return oficio
 
 
@@ -162,6 +178,7 @@ def montar_oficio(
         if recebido else None,
         # quem só acompanha (o ofício é de alguém da equipe) vê sem os botões de alterar
         "pode_alterar": usuario is None or pode_alterar(oficio, usuario),
+        "pode_administrar": usuario is not None and pode_administrar(oficio, usuario),
     }
     if not detalhe:
         return OficioOut.model_validate(dados)
