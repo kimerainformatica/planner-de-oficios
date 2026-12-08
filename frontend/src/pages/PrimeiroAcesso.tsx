@@ -1,4 +1,4 @@
-import { AlertTriangle, KeyRound, LogOut } from "lucide-react";
+import { AlertTriangle, IdCard, KeyRound, LogOut } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { concluirPrimeiroAcesso } from "../api/endpoints";
 import logo from "../assets/acqua-logo.svg";
@@ -7,15 +7,29 @@ import { CamposRegistro, comConselhoSugerido, REGISTRO_VAZIO, textoConselhos } f
 import { SeletorTema } from "../components/SeletorTema";
 import { Botao, Campo } from "../components/ui";
 
+/** 000.000.000-00 enquanto digita. */
+function formatarCpf(texto: string) {
+  const d = texto.replace(/\D/g, "").slice(0, 11);
+  return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
+}
+
+/** "a, b e c" */
+function juntar(partes: string[]) {
+  return partes.length <= 1 ? partes.join("") : `${partes.slice(0, -1).join(", ")} e ${partes[partes.length - 1]}`;
+}
+
 /**
  * Antes de usar o sistema: quem entrou com a senha provisória (criada ou redefinida por um administrador) escolhe a
- * própria senha, e quem tem um cargo da saúde informa o registro no conselho (CRO, COREN, CRM…). O servidor também
- * bloqueia o resto da API até isso ser concluído.
+ * própria senha, quem tem um cargo da saúde informa o registro no conselho (CRO, COREN, CRM…) e quem não tem CPF no
+ * cadastro informa o CPF (2.10: identifica a pessoa e confere a assinatura do GOV.BR). O servidor também bloqueia o
+ * resto da API até isso ser concluído.
  */
 export function PrimeiroAcesso() {
   const { usuario, aplicarToken, sair } = useAuth();
   const pedeSenha = Boolean(usuario?.trocar_senha);
   const pedeRegistro = Boolean(usuario?.conselho_pendente);
+  const pedeCpf = Boolean(usuario?.cpf_pendente);
+  const [cpf, setCpf] = useState("");
   const aceitos = usuario?.conselhos_exigidos ?? [];
 
   const [senhaAtual, setSenhaAtual] = useState("");
@@ -47,6 +61,7 @@ export function PrimeiroAcesso() {
         await concluirPrimeiroAcesso({
           ...(pedeSenha ? { senha_atual: senhaAtual, senha_nova: senhaNova } : {}),
           ...(pedeRegistro ? { registro: { ...registro, numero: registro.numero.trim() } } : {}),
+          ...(pedeCpf ? { cpf } : {}),
         }),
       );
     } catch (err) {
@@ -68,11 +83,15 @@ export function PrimeiroAcesso() {
           <div>
             <h1>Bem-vindo(a), {primeiroNome}</h1>
             <p className="texto-suave">
-              {pedeSenha && pedeRegistro
-                ? "Antes de começar, escolha a sua senha e informe o seu registro no conselho."
-                : pedeSenha
+              {pedeRegistro && !pedeSenha && !pedeCpf
+                ? `O seu cargo (${usuario.cargo_rotulo}) exige o registro no ${textoConselhos(aceitos)}. Informe-o para continuar.`
+                : pedeSenha && !pedeRegistro && !pedeCpf
                   ? "Antes de começar, troque a senha provisória por uma senha só sua."
-                  : `O seu cargo (${usuario.cargo_rotulo}) exige o registro no ${textoConselhos(aceitos)}. Informe-o para continuar.`}
+                  : `Antes de começar, ${juntar([
+                    ...(pedeSenha ? ["escolha a sua senha"] : []),
+                    ...(pedeRegistro ? ["informe o seu registro no conselho"] : []),
+                    ...(pedeCpf ? [pedeSenha || pedeRegistro ? "o seu CPF" : "informe o seu CPF"] : []),
+                  ])}.`}
             </p>
           </div>
         </div>
@@ -105,6 +124,22 @@ export function PrimeiroAcesso() {
             )}
             <CamposRegistro valor={registro} aoMudar={setRegistro} aceitos={aceitos} obrigatorio />
           </fieldset>
+        )}
+
+        {pedeCpf ? (
+          <fieldset className="primeiro-acesso-bloco">
+            <legend><IdCard size={16} aria-hidden /> CPF</legend>
+            <Campo rotulo="Seu CPF *"
+              dica="Identifica você no sistema e confere as suas assinaturas pelo GOV.BR. Depois de salvo, só o administrador corrige.">
+              {(id) => <input id={id} className="input" required inputMode="numeric" autoComplete="off"
+                placeholder="000.000.000-00" maxLength={14} pattern="\d{3}\.\d{3}\.\d{3}-\d{2}"
+                title="Os 11 números do CPF" value={cpf} onChange={(e) => setCpf(formatarCpf(e.target.value))} />}
+            </Campo>
+          </fieldset>
+        ) : usuario.cpf_mascarado && (
+          <p className="texto-suave">
+            CPF no seu cadastro: <strong>{usuario.cpf_mascarado}</strong>. Se não for o seu, avise o administrador.
+          </p>
         )}
 
         {erro && (

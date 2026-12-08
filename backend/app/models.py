@@ -140,6 +140,8 @@ class TipoOficio(Base):
 
 class Usuario(Base):
     __tablename__ = "usuarios"
+    # Um CPF por pessoa: é por ele que a assinatura do GOV.BR é conferida (migração 0028)
+    __table_args__ = (UniqueConstraint("cpf", name="uk_usuario_cpf"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     nome: Mapped[str] = mapped_column(String(120))
@@ -153,7 +155,8 @@ class Usuario(Base):
     # menu e no bloco de assinatura dos documentos gerados. Não dá acesso a nada.
     cargo: Mapped[str | None] = mapped_column(String(40))
     matricula: Mapped[str | None] = mapped_column(String(30))
-    # Só para conferir quem assinou pelo GOV.BR (dado pessoal: a API só devolve mascarado; migração 0019)
+    # Identifica a pessoa (uso interno) e confere quem assinou pelo GOV.BR (dado pessoal: a API só devolve mascarado;
+    # migração 0019). Sem ele, é pedido no próximo acesso (2.10), menos ao técnico das empresas terceirizadas.
     cpf: Mapped[str | None] = mapped_column(String(11))
     # Registro no conselho de classe (CRO, COREN, CRM…), obrigatório para os cargos da saúde (migração 0023)
     conselho: Mapped[str | None] = mapped_column(String(10))
@@ -202,9 +205,20 @@ class Usuario(Base):
         return pendente(self.cargo, self.conselho, self.conselho_numero, self.conselho_uf)
 
     @property
+    def so_tecnico(self) -> bool:
+        """Técnico de empresa terceirizada (Manutenções Integradas) e nada mais."""
+        return (not self.eh_master and bool(self.modulos)
+                and all(a.perfil == Perfil.TECNICO for a in self.modulos))
+
+    @property
+    def cpf_pendente(self) -> bool:
+        """O cadastro não tem o CPF (2.10): pedido no próximo acesso. O técnico terceirizado não precisa."""
+        return not self.cpf and not self.so_tecnico
+
+    @property
     def primeiro_acesso_pendente(self) -> bool:
-        """Falta trocar a senha provisória ou informar o registro no conselho: o resto da API fica bloqueado."""
-        return self.trocar_senha or self.conselho_pendente
+        """Falta trocar a senha provisória, informar o registro no conselho ou o CPF: o resto da API fica bloqueado."""
+        return self.trocar_senha or self.conselho_pendente or self.cpf_pendente
 
     def perfil_no(self, modulo: Modulo) -> Perfil | None:
         """MASTER em todos os módulos; senão o papel gravado para o módulo; None se não tem acesso."""

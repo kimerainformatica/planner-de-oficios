@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -39,7 +40,7 @@ def get_calendario() -> Calendario:
 CalendarioDep = Annotated[Calendario, Depends(get_calendario)]
 
 
-# Liberadas enquanto o primeiro acesso não foi concluído (senha provisória ou registro no conselho faltando)
+# Liberadas enquanto o primeiro acesso não foi concluído (senha provisória, registro no conselho ou CPF faltando)
 ROTAS_DO_PRIMEIRO_ACESSO = frozenset({"/api/auth/me", "/api/auth/primeiro-acesso", "/api/auth/sair"})
 
 
@@ -57,16 +58,28 @@ def usuario_atual(
         )
     cargos.carregar_nomes(db)  # os nomes que o MASTER deu aos cargos (lista, menu, documentos)
     hierarquia.preparar(db, usuario)  # os setores que a pessoa vê além do seu (supervisor para cima)
-    # Senha provisória ou registro no conselho faltando: o resto do sistema espera o primeiro acesso ser concluído
+    # Senha provisória, registro no conselho ou CPF faltando: o resto do sistema espera o primeiro acesso ser concluído
     if usuario.primeiro_acesso_pendente and request.url.path not in ROTAS_DO_PRIMEIRO_ACESSO:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "Conclua o primeiro acesso: troque a senha provisória"
-            + (" e informe o registro no conselho" if usuario.conselho_pendente else "")
-            if usuario.trocar_senha
-            else "Conclua o primeiro acesso: informe o registro no conselho de classe",
-        )
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Conclua o primeiro acesso: " + _o_que_falta(usuario))
     return usuario
+
+
+def exigir_cpf_livre(db: Session, cpf: str | None, proprio_id: int | None = None) -> None:
+    """Um CPF por pessoa: é por ele que a assinatura do GOV.BR é conferida (2.10). Não diz de quem é o outro."""
+    if cpf and db.scalar(select(Usuario.id).where(Usuario.cpf == cpf, Usuario.id != (proprio_id or 0))):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Este CPF já está no cadastro de outra pessoa: confira o número ou fale com o administrador")
+
+
+def _o_que_falta(usuario: Usuario) -> str:
+    faltas = []
+    if usuario.trocar_senha:
+        faltas.append("troque a senha provisória")
+    if usuario.conselho_pendente:
+        faltas.append("informe o registro no conselho" if faltas else "informe o registro no conselho de classe")
+    if usuario.cpf_pendente:
+        faltas.append("informe o seu CPF")
+    return faltas[0] if len(faltas) == 1 else ", ".join(faltas[:-1]) + " e " + faltas[-1]
 
 
 def eh_admin(usuario: Usuario) -> bool:

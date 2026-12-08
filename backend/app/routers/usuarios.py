@@ -11,7 +11,7 @@ Quem pode o quê:
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
-from app.deps import DbDep, GestorDep, MasterDep, SettingsDep
+from app.deps import DbDep, GestorDep, MasterDep, SettingsDep, exigir_cpf_livre
 from app.models import CargoNome, EmpresaManutencao, Modulo, Perfil, Usuario, UsuarioModulo
 from app.schemas import CargoOut, CargoRenomear, UsuarioAtualizar, UsuarioCriar, UsuarioOut
 from app.seguranca import gerar_hash_senha
@@ -194,6 +194,7 @@ def criar(dados: UsuarioCriar, db: DbDep, quem: GestorDep):
         raise HTTPException(422, "Habilite o usuário em pelo menos um módulo")
     if db.scalar(select(Usuario.id).where(func.lower(Usuario.login) == dados.login.lower())):
         raise HTTPException(status.HTTP_409_CONFLICT, f"O login {dados.login} já está em uso")
+    exigir_cpf_livre(db, dados.cpf or None)
 
     usuario = Usuario(
         nome=dados.nome, login=dados.login, senha_hash=gerar_hash_senha(dados.senha),
@@ -292,6 +293,7 @@ def atualizar(usuario_id: int, dados: UsuarioAtualizar, db: DbDep, quem: GestorD
         mudancas["modulos"] = {"de": acessos_antes, "para": _texto_acessos(usuario)}
 
     if dados.cpf is not None and (dados.cpf or None) != usuario.cpf:
+        exigir_cpf_livre(db, dados.cpf or None, usuario.id)
         usuario.cpf = dados.cpf or None
         mudancas["cpf"] = {"de": None, "para": "informado" if usuario.cpf else "removido"}  # sem o número no histórico
     if dados.senha is not None:

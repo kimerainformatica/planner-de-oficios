@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 
-from app.deps import DbDep, SettingsDep, UsuarioDep
+from app.deps import DbDep, SettingsDep, UsuarioDep, exigir_cpf_livre
 from app.models import Usuario
 from app.schemas import PrimeiroAcesso, RegistroConselho, Token, TrocaSenha, UsuarioOut
 from app.seguranca import criar_token, gerar_hash_senha, verificar_senha
@@ -89,18 +89,28 @@ def _salvar(db, usuario: Usuario, mudancas: dict, settings) -> None:
 @router.post("/primeiro-acesso", response_model=Token, summary="Conclui o primeiro acesso")
 def primeiro_acesso(dados: PrimeiroAcesso, usuario: UsuarioDep, db: DbDep, settings: SettingsDep):
     """Com a senha provisória (criada ou redefinida por um administrador), a pessoa escolhe a própria senha; se o
-    cargo exige registro no conselho (CRO, COREN, CRM…) e o cadastro não tem, informa o registro. Enquanto faltar
-    alguma das duas coisas, o resto da API responde 403. Devolve um token novo (a troca encerra as outras sessões)."""
+    cargo exige registro no conselho (CRO, COREN, CRM…) e o cadastro não tem, informa o registro; se o cadastro não
+    tem o CPF, informa o CPF (2.10). Enquanto faltar alguma dessas coisas, o resto da API responde 403. Devolve um
+    token novo (a troca encerra as outras sessões)."""
     mudancas: dict = {}
     if usuario.trocar_senha and not dados.senha_nova:
         raise HTTPException(422, "Escolha a sua nova senha")
     if usuario.conselho_pendente and not (dados.registro and dados.registro.conselho):
         exigidos = " ou ".join(cargos.conselhos_exigidos(usuario.cargo))
         raise HTTPException(422, f"Informe o seu registro no {exigidos}")
+    if dados.cpf and usuario.cpf and dados.cpf != usuario.cpf:
+        raise HTTPException(422, "O seu CPF já está no cadastro: para corrigir, fale com o administrador")
+    if usuario.cpf_pendente:
+        if not dados.cpf:
+            raise HTTPException(422, "Informe o seu CPF")
+        exigir_cpf_livre(db, dados.cpf, usuario.id)
     if dados.senha_nova:
         _trocar_senha(usuario, dados.senha_atual, dados.senha_nova, mudancas)
     if dados.registro and dados.registro.conselho:
         _gravar_registro(usuario, dados.registro, mudancas)
+    if dados.cpf and not usuario.cpf:
+        usuario.cpf = dados.cpf
+        mudancas["cpf"] = {"de": None, "para": "informado pela própria pessoa"}  # sem o número no histórico
     _salvar(db, usuario, mudancas, settings)
     return Token(
         access_token=criar_token(usuario.id, usuario.perfil.value, usuario.sessao_versao, settings),

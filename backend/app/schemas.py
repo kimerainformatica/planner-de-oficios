@@ -44,6 +44,7 @@ class UsuarioOut(Esquema):
     conselho_registro: str | None = None
     conselhos_exigidos: list[str] = []  # os conselhos aceitos para o cargo (vazio: o cargo não exige registro)
     conselho_pendente: bool = False  # o cargo exige registro e o cadastro não tem: pedido no próximo acesso
+    cpf_pendente: bool = False  # o cadastro não tem o CPF: pedido no próximo acesso (2.10)
     trocar_senha: bool = False  # senha provisória: troca obrigatória no próximo acesso
     # Hierarquia (2.8): setor, nível (o gravado ou o do cargo) e se a pessoa vê o trabalho da equipe (só no /me)
     setor_id: int | None = None
@@ -62,7 +63,8 @@ class UsuarioOut(Esquema):
                 "cargo": v.cargo, "cargo_rotulo": v.cargo_rotulo, "matricula": v.matricula, "cpf_mascarado": mascarar_cpf(v.cpf),
                 "conselho": v.conselho, "conselho_numero": v.conselho_numero, "conselho_uf": v.conselho_uf,
                 "conselho_registro": v.conselho_registro, "conselhos_exigidos": list(cargos.conselhos_exigidos(v.cargo)),
-                "conselho_pendente": v.conselho_pendente, "trocar_senha": bool(v.trocar_senha),
+                "conselho_pendente": v.conselho_pendente, "cpf_pendente": v.cpf_pendente,
+                "trocar_senha": bool(v.trocar_senha),
                 "setor_id": v.setor_id, "setor_nome": v.setor.nome if v.setor else None,
                 "nivel": hierarquia.nivel_de(v), "ve_equipe": hierarquia.ve_equipe(v),
                 "modulos": [
@@ -120,11 +122,15 @@ class TrocaSenha(Esquema):
 
 
 class PrimeiroAcesso(Esquema):
-    """Pedido no primeiro acesso: a senha nova (se a atual é provisória) e o registro no conselho (se o cargo exige)."""
+    """Pedido no primeiro acesso: a senha nova (se a atual é provisória), o registro no conselho (se o cargo exige) e o
+    CPF (se o cadastro não tem)."""
 
     senha_atual: str | None = Field(default=None, max_length=128, description="Obrigatória para trocar a senha")
     senha_nova: str | None = Field(default=None, min_length=8, max_length=128)
     registro: RegistroConselho | None = None
+    cpf: str | None = Field(default=None, max_length=20, description="Só quando o cadastro ainda não tem")
+
+    validar_cpf = field_validator("cpf")(_validar_cpf)
 
 
 def _validar_acessos(modulos: list[AcessoModulo] | None) -> list[AcessoModulo] | None:
