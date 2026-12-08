@@ -330,3 +330,16 @@
   min-width: 180px;
   max-width: 100%;
 }
+
+/* Aprovação da Direção (2.9): a matrícula e o botão de tirar o diretor lado a lado */
+.campo-com-acao {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+}
+.campo-com-acao > :first-child {
+  flex: 1;
+}
+.campo-com-acao > .btn-icone {
+  margin-bottom: 0.35rem;
+}

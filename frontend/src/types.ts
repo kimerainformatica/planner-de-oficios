@@ -438,6 +438,8 @@ export interface Oficio {
   anexos: Anexo[];
   /** false: a pessoa acompanha o ofício pela equipe (é de alguém do setor dela) e não altera */
   pode_alterar: boolean;
+  /** Correções e exclusão direta: o administrador ou o coordenador do setor de quem cadastrou (2.9) */
+  pode_administrar: boolean;
 }
 
 export interface SolicitacaoExclusao {
@@ -734,6 +736,14 @@ export type AlertaPrazo = "EM_DIA" | "ATENCAO" | "ATRASADO";
  * · CONTROLADO: documento da Qualidade (POP, protocolo…) com capa, sumário, histórico e cabeçalho de controle */
 export type EstruturaDocumento = "EXTERNO" | "INTERNO" | "SIMPLES" | "CONTROLADO";
 export type PapelAssinatura = "ELABORADOR" | "VALIDADOR" | "APROVADOR";
+
+/** Um diretor da Aprovação da Direção (2.9: todo documento tem um ou mais; assinam por último) */
+export interface AprovadorDocumento {
+  usuario_id: number | null;
+  nome: string;
+  cargo: string | null;
+  ident: string | null;
+}
 /** APP: senha no app; GOVBR: no portal, com o PDF assinado enviado de volta. O modelo sugere, o documento escolhe. */
 export type FormaAssinatura = "APP" | "GOVBR";
 
@@ -966,6 +976,8 @@ export interface Assinante {
 
 export interface AssinaturaDocumento {
   papel: PapelAssinatura;
+  /** Na Aprovação da Direção: qual dos diretores assinou */
+  usuario_id: number | null;
   nome: string;
   cargo: string | null;
   assinado_em: string;
@@ -986,7 +998,7 @@ export interface DocumentoResumo extends OrganizacaoDocumento {
   destino: string | null;
   elaborador_nome: string;
   validador_nome: string | null;
-  aprovador_nome: string | null;
+  aprovadores_nomes: string[];
   data_documento: string | null;
   atualizado_em: string;
   forma_assinatura: FormaAssinatura;
@@ -1025,10 +1037,8 @@ export interface CamposDocumento {
   validador_nome: string | null;
   validador_cargo: string | null;
   validador_ident: string | null;
-  /** Ofício externo: o diretor que assina por último (Aprovação da Direção) */
-  aprovador_id: number | null;
-  aprovador_cargo: string | null;
-  aprovador_ident: string | null;
+  /** Aprovação da Direção: um ou mais diretores, que assinam por último (na ordem) */
+  aprovadores: AprovadorDocumento[];
   /** App (senha) ou GOV.BR: o modelo sugere, cada documento escolhe até a emissão */
   forma_assinatura: FormaAssinatura;
   /** Só o documento controlado (POP, protocolo…) */
@@ -1086,7 +1096,6 @@ export interface Documento extends CamposDocumento, OrganizacaoDocumento {
   pode_enviar_assinado: boolean;
   tem_assinado: boolean;
   pendencias: string[];
-  aprovador_nome: string | null;
   /** O que a hierarquia pede (só para quem edita o rascunho) */
   de_acordo_obrigatorio: boolean;
   diretor_obrigatorio: boolean;
@@ -1118,7 +1127,7 @@ export interface VerificacaoDocumento {
   assunto: string;
   elaborador_nome: string;
   validador_nome: string | null;
-  aprovador_nome: string | null;
+  aprovadores_nomes: string[];
   emitido_em: string | null;
   forma_assinatura: FormaAssinatura;
   assinaturas: AssinaturaDocumento[];

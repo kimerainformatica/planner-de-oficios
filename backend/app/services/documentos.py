@@ -7,8 +7,8 @@ seguem o mesmo padrão, mudando só o cabeçalho (`EstruturaDocumento`), a numer
 - corpo (vocativo, parágrafos e fecho) em Times New Roman 12, justificado, espaçamento 1,5, recuo na 1ª linha
   do modelo (1,75 cm no ofício, 1,25 cm no memorando);
 - páginas numeradas a partir da 2ª;
-- assinatura de quem elaborou, o "De acordo" de quem valida e, no ofício externo, a "Aprovação da Direção" (2.8),
-  com espaço para assinar à mão e, se houver, o carimbo da assinatura eletrônica feita no app.
+- assinatura de quem elaborou, o "De acordo" de quem valida e a "Aprovação da Direção" (2.8; 2.9: um ou mais
+  diretores, em todo documento), com espaço para assinar à mão e, se houver, o carimbo da assinatura eletrônica.
 
 Assinatura eletrônica: cada documento escolhe (o modelo sugere) entre o app, com a senha, e o GOV.BR. No GOV.BR o PDF
 da emissão fica guardado e o arquivo assinado que volta do portal é conferido (`assinatura_govbr.py`).
@@ -44,13 +44,15 @@ from reportlab.platypus import (
 )
 from reportlab.platypus import Image as ImagemPdf
 from reportlab.platypus.doctemplate import LayoutError
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session, object_session
 
 from app.config import Settings
 from app.models import (
     TIPO_OFICIO,
     AlertaPrazo,
+    AprovadorDocumento,
+    AssinaturaDocumento,
     Documento,
     EstruturaDocumento,
     EtapaDocumento,
@@ -82,19 +84,29 @@ def eh_admin(usuario: Usuario) -> bool:
     return usuario.eh_admin_no(Modulo.DOCUMENTOS)
 
 
+def aprova(doc: Documento, usuario: Usuario) -> bool:
+    """O usuário é um dos diretores da Aprovação da Direção do documento."""
+    return any(a.usuario_id == usuario.id for a in doc.aprovadores)
+
+
 def pode_ver(doc: Documento, usuario: Usuario) -> bool:
-    """Quem elaborou, quem assina (De acordo e diretor), quem chefia o setor de quem elaborou (supervisor para cima,
+    """Quem elaborou, quem assina (De acordo e Direção), quem chefia o setor de quem elaborou (supervisor para cima,
     services/hierarquia.py) e o administrador."""
-    return (usuario.id in (doc.autor_id, doc.validador_id, doc.aprovador_id) or eh_admin(usuario)
+    return (usuario.id in (doc.autor_id, doc.validador_id) or aprova(doc, usuario) or eh_admin(usuario)
             or hierarquia.ve_pessoa(usuario, doc.autor))
+
+
+def aprovador_e(usuario_id: int):
+    """Condição SQL: o usuário está na Aprovação da Direção do documento."""
+    return exists().where(AprovadorDocumento.documento_id == Documento.id, AprovadorDocumento.usuario_id == usuario_id)
 
 
 def filtro_visiveis(usuario: Usuario):
     """Os documentos que o usuário vê (o mesmo que `pode_ver`, para as consultas)."""
     if eh_admin(usuario):
         return Documento.id.is_not(None)
-    return or_(Documento.autor_id == usuario.id, Documento.validador_id == usuario.id,
-               Documento.aprovador_id == usuario.id, hierarquia.da_equipe(Documento.autor_id, usuario))
+    return or_(Documento.autor_id == usuario.id, Documento.validador_id == usuario.id, aprovador_e(usuario.id),
+               hierarquia.da_equipe(Documento.autor_id, usuario))
 
 
 def pode_organizar(doc: Documento, usuario: Usuario) -> bool:
@@ -116,66 +128,87 @@ def exigir_rascunho_do_autor(doc: Documento, usuario: Usuario) -> None:
         raise HTTPException(status.HTTP_409_CONFLICT, "O documento já foi emitido e não pode mais ser alterado")
 
 
-def papeis_previstos(doc: Documento) -> list[PapelAssinatura]:
-    """As assinaturas do documento, na ordem: quem elaborou, o De acordo e o diretor (que assina por último)."""
-    return ([PapelAssinatura.ELABORADOR] + ([PapelAssinatura.VALIDADOR] if doc.validador_nome else [])
-            + ([PapelAssinatura.APROVADOR] if doc.aprovador_nome else []))
+# ---------- assinaturas: cada bloco do documento é uma vaga ----------
 
 
-def assinante(doc: Documento, papel: PapelAssinatura) -> tuple[int | None, str | None, str | None]:
-    """Usuário, nome e cargo de quem assina naquele papel (como sai no bloco)."""
-    if papel == PapelAssinatura.ELABORADOR:
-        return doc.autor_id, doc.elaborador_nome, doc.elaborador_cargo
-    if papel == PapelAssinatura.VALIDADOR:
-        return doc.validador_id, doc.validador_nome, doc.validador_cargo
-    return doc.aprovador_id, doc.aprovador_nome, doc.aprovador_cargo
+@dataclass(frozen=True)
+class Vaga:
+    """Um bloco de assinatura: quem elaborou, o De acordo ou um dos diretores da Aprovação da Direção."""
+
+    papel: PapelAssinatura
+    usuario_id: int | None
+    nome: str
+    cargo: str | None
+    usuario: Usuario | None = field(default=None, compare=False, hash=False)
+
+    @property
+    def chave(self) -> tuple:
+        # quem elaborou e o De acordo têm uma assinatura só; na Direção, uma por diretor
+        return (self.papel, self.usuario_id if self.papel == PapelAssinatura.APROVADOR else None)
 
 
-def falta_antes_do_diretor(doc: Documento, feitos: set[PapelAssinatura]) -> bool:
-    """O diretor assina por último: falta quem elaborou ou o De acordo."""
-    return any(p not in feitos for p in papeis_previstos(doc) if p != PapelAssinatura.APROVADOR)
+def _chave(a: AssinaturaDocumento) -> tuple:
+    return (a.papel, a.usuario_id if a.papel == PapelAssinatura.APROVADOR else None)
 
 
-def papel_para_assinar(doc: Documento, usuario: Usuario) -> PapelAssinatura | None:
-    """O papel que o usuário pode assinar agora neste documento (None se nenhum). O diretor só depois dos outros."""
-    if doc.status != StatusDocumento.EMITIDO:
-        return None
-    feitos = {a.papel for a in doc.assinaturas}
-    for papel in papeis_previstos(doc):
-        if papel in feitos or assinante(doc, papel)[0] != usuario.id:
-            continue
-        if papel == PapelAssinatura.APROVADOR and falta_antes_do_diretor(doc, feitos):
-            continue
-        return papel
-    return None
+def vagas(doc: Documento) -> list[Vaga]:
+    """As assinaturas do documento, na ordem: quem elaborou, o De acordo e os diretores (que assinam por último)."""
+    saida = [Vaga(PapelAssinatura.ELABORADOR, doc.autor_id, doc.elaborador_nome, doc.elaborador_cargo, doc.autor)]
+    if doc.validador_nome:
+        saida.append(Vaga(PapelAssinatura.VALIDADOR, doc.validador_id, doc.validador_nome, doc.validador_cargo,
+                          doc.validador))
+    saida += [Vaga(PapelAssinatura.APROVADOR, a.usuario_id, a.nome, a.cargo, a.usuario) for a in doc.aprovadores]
+    return saida
 
 
-def papeis_pendentes(doc: Documento) -> list[PapelAssinatura]:
+def assinatura_da_vaga(doc: Documento, vaga: Vaga) -> AssinaturaDocumento | None:
+    return next((a for a in doc.assinaturas if _chave(a) == vaga.chave), None)
+
+
+def vagas_pendentes(doc: Documento) -> list[Vaga]:
     """As assinaturas que ainda faltam no documento emitido."""
     if doc.status != StatusDocumento.EMITIDO:
         return []
-    feitos = {a.papel for a in doc.assinaturas}
-    return [p for p in papeis_previstos(doc) if p not in feitos]
+    feitas = {_chave(a) for a in doc.assinaturas}
+    return [v for v in vagas(doc) if v.chave not in feitas]
+
+
+def falta_antes_da_direcao(pendentes: list[Vaga]) -> bool:
+    """A Direção assina por último: falta quem elaborou ou o De acordo."""
+    return any(v.papel != PapelAssinatura.APROVADOR for v in pendentes)
+
+
+def vaga_para_assinar(doc: Documento, usuario: Usuario) -> Vaga | None:
+    """A assinatura que o usuário pode fazer agora neste documento (None se nenhuma). A Direção só depois dos outros."""
+    pendentes = vagas_pendentes(doc)
+    for vaga in pendentes:
+        if vaga.usuario_id != usuario.id:
+            continue
+        if vaga.papel == PapelAssinatura.APROVADOR and falta_antes_da_direcao(pendentes):
+            continue
+        return vaga
+    return None
+
+
+def papel_para_assinar(doc: Documento, usuario: Usuario) -> PapelAssinatura | None:
+    vaga = vaga_para_assinar(doc, usuario)
+    return vaga.papel if vaga else None
 
 
 def pode_enviar_assinado(doc: Documento, usuario: Usuario) -> bool:
     """Quem participa (ou o administrador) envia o PDF assinado; a pessoa conferida é a do certificado, não a que envia."""
-    return doc.forma_assinatura == FormaAssinatura.GOVBR and pode_ver(doc, usuario) and bool(papeis_pendentes(doc))
+    return doc.forma_assinatura == FormaAssinatura.GOVBR and pode_ver(doc, usuario) and bool(vagas_pendentes(doc))
 
 
-def papel_da_assinatura(doc: Documento, lida: AssinaturaLida) -> PapelAssinatura | None:
+def vaga_da_assinatura(doc: Documento, lida: AssinaturaLida) -> Vaga | None:
     """De quem é a assinatura do certificado: pelo CPF (se o certificado e o cadastro têm) ou pelo nome completo."""
-    pessoas = [(PapelAssinatura.ELABORADOR, doc.elaborador_nome, doc.autor)]
-    if doc.validador_nome:
-        pessoas.append((PapelAssinatura.VALIDADOR, doc.validador_nome, doc.validador))
-    if doc.aprovador_nome:
-        pessoas.append((PapelAssinatura.APROVADOR, doc.aprovador_nome, doc.aprovador))
-    for papel, nome, usuario in pessoas:
+    for vaga in vagas(doc):
+        usuario = vaga.usuario
         if usuario is not None and usuario.cpf and lida.cpf:
             if usuario.cpf == lida.cpf:
-                return papel
-        elif normalizar_nome(nome) and normalizar_nome(nome) == normalizar_nome(lida.nome):
-            return papel
+                return vaga
+        elif normalizar_nome(vaga.nome) and normalizar_nome(vaga.nome) == normalizar_nome(lida.nome):
+            return vaga
     return None
 
 
@@ -186,7 +219,7 @@ def etapa(doc: Documento) -> EtapaDocumento:
         return EtapaDocumento.CANCELADO
     if doc.concluido_em is not None:
         return EtapaDocumento.CONCLUIDO
-    return EtapaDocumento.AGUARDANDO if papeis_pendentes(doc) else EtapaDocumento.ASSINADO
+    return EtapaDocumento.AGUARDANDO if vagas_pendentes(doc) else EtapaDocumento.ASSINADO
 
 
 def em_aberto(doc: Documento) -> bool:
@@ -234,7 +267,7 @@ def pendencias_para_emitir(doc: Documento) -> list[str]:
             faltas.append("o cargo de quem elaborou")
         if doc.validador_nome and not (doc.validador_cargo or "").strip():
             faltas.append("o cargo de quem revisa")
-        return faltas
+        return faltas + pendencias_direcao(doc)
     if not doc.assunto.strip():
         faltas.append("o assunto")
     if not doc.corpo.strip():
@@ -252,9 +285,7 @@ def pendencias_para_emitir(doc: Documento) -> list[str]:
         faltas.append("o cargo de quem elaborou")
     if doc.validador_nome and not (doc.validador_cargo or "").strip():
         faltas.append('o cargo de quem dá o "De acordo"')
-    if doc.aprovador_nome and not (doc.aprovador_cargo or "").strip():
-        faltas.append("o cargo do diretor que assina por último")
-    return faltas + pendencias_hierarquia(doc)
+    return faltas + pendencias_hierarquia(doc) + pendencias_direcao(doc)
 
 
 # ---------- hierarquia: De acordo do chefe e assinatura do diretor (services/hierarquia.py) ----------
@@ -266,26 +297,23 @@ class Exigencias:
 
     de_acordo: bool = False  # o De acordo de quem está acima do autor
     superiores: list[Usuario] = field(default_factory=list)  # o chefe imediato primeiro
-    diretor: bool = False  # um diretor assina por último (ofício externo)
+    diretor: bool = False  # a Aprovação da Direção (2.9: todo documento, se houver diretor)
     diretores: list[Usuario] = field(default_factory=list)
 
 
 def exigencias(doc: Documento) -> Exigencias:
-    """Memorando interno e ofício externo: o De acordo de quem está acima do autor (se houver alguém). Ofício externo:
-    também um diretor, por último (dispensado se quem elaborou ou quem dá o De acordo já é diretor)."""
-    estrutura = estrutura_de(doc)
+    """Memorando interno e ofício externo: o De acordo de quem está acima do autor (supervisor ou coordenador, se
+    houver). Todo documento (2.9): a aprovação de um ou mais diretores, quaisquer, que assinam por último. Só fica
+    dispensada se não houver nenhum diretor cadastrado no módulo Documentos além do autor."""
     db = object_session(doc)
-    if estrutura not in (EstruturaDocumento.EXTERNO, EstruturaDocumento.INTERNO) or db is None or doc.autor is None:
+    if db is None or doc.autor is None:
         return Exigencias()
-    arvore = hierarquia.carregar_arvore(db)
-    acima = hierarquia.superiores(db, doc.autor, arvore)
-    saida = Exigencias(de_acordo=bool(acima), superiores=acima)
-    if estrutura == EstruturaDocumento.EXTERNO:
-        saida.diretores = hierarquia.diretores_para(db, doc.autor, arvore)
-        # pelo id: a relação pode estar desatualizada logo depois de trocar o De acordo
-        validador = db.get(Usuario, doc.validador_id) if doc.validador_nome and doc.validador_id else None
-        ja_tem = hierarquia.eh_diretor(doc.autor) or hierarquia.eh_diretor(validador)
-        saida.diretor = bool(saida.diretores) and not ja_tem
+    saida = Exigencias()
+    if estrutura_de(doc) in (EstruturaDocumento.EXTERNO, EstruturaDocumento.INTERNO):
+        saida.superiores = hierarquia.superiores(db, doc.autor, hierarquia.carregar_arvore(db))
+        saida.de_acordo = bool(saida.superiores)
+    saida.diretores = hierarquia.diretores_para(db, doc.autor)
+    saida.diretor = bool(saida.diretores)
     return saida
 
 
@@ -297,11 +325,21 @@ def pendencias_hierarquia(doc: Documento) -> list[str]:
             faltas.append(f'o "De acordo" do seu chefe imediato ({e.superiores[0].nome})')
         elif doc.validador_id not in {p.id for p in e.superiores}:
             faltas.append(f'o "De acordo" de quem está acima de você no setor (como {e.superiores[0].nome})')
-    if e.diretor:
-        if not doc.aprovador_nome or doc.aprovador_id is None:
-            faltas.append("o diretor que assina por último")
-        elif doc.aprovador_id not in {p.id for p in e.diretores}:
-            faltas.append("um diretor acima de você para assinar por último")
+    return faltas
+
+
+def pendencias_direcao(doc: Documento) -> list[str]:
+    """A Aprovação da Direção: ao menos um diretor (se houver), todos ainda diretores e com o cargo no bloco."""
+    e = exigencias(doc)
+    faltas = []
+    validos = {p.id for p in e.diretores}
+    if e.diretor and not doc.aprovadores:
+        faltas.append("ao menos um diretor na Aprovação da Direção")
+    for a in doc.aprovadores:
+        if a.usuario_id not in validos:
+            faltas.append(f"trocar {a.nome} na Aprovação da Direção (não é mais um diretor ativo)")
+        elif not (a.cargo or "").strip():
+            faltas.append(f"o cargo de {a.nome} na Aprovação da Direção")
     return faltas
 
 
@@ -339,8 +377,11 @@ def conteudo(doc: Documento) -> dict:
               "dest_endereco", "de", "para", "elaborador_nome", "elaborador_cargo", "elaborador_ident",
               "validador_nome", "validador_cargo", "validador_ident"]
     valores = {c: getattr(doc, c) for c in campos}
-    if doc.aprovador_nome:  # só com o diretor (2.8): o hash dos documentos emitidos antes continua o mesmo
-        valores.update({c: getattr(doc, c) for c in ("aprovador_nome", "aprovador_cargo", "aprovador_ident")})
+    direcao = [(a.nome, a.cargo, a.ident) for a in doc.aprovadores]
+    if len(direcao) == 1:  # um diretor: os mesmos campos da 2.8 (o hash dos emitidos antes continua o mesmo)
+        valores.update(zip(("aprovador_nome", "aprovador_cargo", "aprovador_ident"), direcao[0], strict=True))
+    elif direcao:  # só com a Direção: os documentos emitidos sem ela mantêm o hash
+        valores["aprovadores"] = [list(d) for d in direcao]
     valores["tipo"] = doc.tipo
     valores["data_documento"] = doc.data_documento.isoformat() if doc.data_documento else None
     if doc.controle:  # só no controlado: o hash dos documentos emitidos antes da 2.5 continua o mesmo
@@ -941,11 +982,16 @@ def _historia_controlado(doc: Documento, settings: Settings, hoje: date, paginas
                                  feitas.get(PapelAssinatura.VALIDADOR))]], colWidths=[largura / 2] * 2)
     blocos.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
     h.append(blocos)
-    pessoas = aprovadores(c.get("aprovadores") or f.get("aprovadores"))  # o documento pode ter os seus
+    if doc.aprovadores:  # 2.9: os diretores da Aprovação da Direção, com a assinatura de cada um
+        pessoas = [(a.nome, a.cargo, assinatura_da_vaga(doc, Vaga(PapelAssinatura.APROVADOR, a.usuario_id, a.nome,
+                                                                  a.cargo)))
+                   for a in doc.aprovadores]
+    else:  # o documento pode ter os seus
+        pessoas = [(nome, cargo, None) for nome, cargo in aprovadores(c.get("aprovadores") or f.get("aprovadores"))]
     if pessoas:
         por_linha = min(3, len(pessoas))
         traco = {1: 34, 2: 30}.get(por_linha, 22)
-        linhas = [[_bloco_capa(e, "", nome, cargo, None, traco) for nome, cargo in pessoas[i:i + por_linha]]
+        linhas = [[_bloco_capa(e, "", nome, cargo, assinou, traco) for nome, cargo, assinou in pessoas[i:i + por_linha]]
                   for i in range(0, len(pessoas), por_linha)]
         for linha in linhas:
             linha += [""] * (por_linha - len(linha))
@@ -1071,10 +1117,11 @@ def _historia(doc: Documento, settings: Settings, hoje: date) -> list:
         h += [Spacer(1, 0.8 * cm),
               _bloco_assinatura(e, doc.validador_nome, doc.validador_cargo, doc.validador_ident, rotulo_ident,
                                 feitas.get(PapelAssinatura.VALIDADOR), rotulo="De acordo" if externo else "De acordo:")]
-    if doc.aprovador_nome:  # o diretor, por último (ofício externo)
+    for a in doc.aprovadores:  # a Direção, por último
+        vaga = Vaga(PapelAssinatura.APROVADOR, a.usuario_id, a.nome, a.cargo)
         h += [Spacer(1, 0.8 * cm),
-              _bloco_assinatura(e, doc.aprovador_nome, doc.aprovador_cargo, doc.aprovador_ident, rotulo_ident,
-                                feitas.get(PapelAssinatura.APROVADOR), rotulo="Aprovação da Direção")]
+              _bloco_assinatura(e, a.nome, a.cargo, a.ident, rotulo_ident, assinatura_da_vaga(doc, vaga),
+                                rotulo="Aprovação da Direção")]
     return h
 
 

@@ -1,4 +1,5 @@
-"""Setores e hierarquia da unidade (2.8): quem vê o quê nos Ofícios e nos Documentos e quem assina o quê.
+"""Setores e hierarquia da unidade (2.8, revista na 2.9): quem vê o quê nos Ofícios e nos Documentos e quem assina
+o quê.
 
 Regras definidas pela unidade (08/12/2026):
 - Os setores formam uma árvore: Diretoria → Coordenação → Setor (tabela `setores`, cadastrada pelo MASTER).
@@ -8,14 +9,17 @@ Regras definidas pela unidade (08/12/2026):
   também o que é feito no setor dela e em todos os setores abaixo (a subárvore). O MASTER e o administrador do módulo
   continuam vendo tudo.
 - Ver não é editar: o ofício e o rascunho continuam sendo alterados só por quem é dono (ou pelo administrador).
-- Memorando interno e ofício externo pedem o "De acordo" de quem está acima do autor no setor dele (chefe imediato:
-  o mais próximo na árvore e, no mesmo nó, o de nível mais baixo acima do autor). Quem não tem ninguém acima emite
-  sozinho.
-- O ofício externo é assinado por último por um diretor (o próprio autor ou o De acordo, se forem diretores).
-- O pedido de exclusão de ofício é decidido pelo administrador ou por coordenador/diretor acima de quem pediu.
+- 2.9: os responsáveis pelos setores são o coordenador e o supervisor. O **coordenador é o administrador do seu
+  setor** nos Ofícios: altera, corrige e exclui direto os ofícios do seu setor e dos de baixo (os seus inclusive) e
+  decide os pedidos de exclusão da equipe. O supervisor acompanha e dá o "De acordo".
+- Memorando interno e ofício externo pedem o "De acordo" de quem está acima do autor no setor dele (supervisor ou
+  coordenador; chefe imediato: o mais próximo na árvore e, no mesmo nó, o de nível mais baixo acima do autor). Quem
+  não tem ninguém acima emite sem ele.
+- 2.9: o **diretor é só o aprovador final**: todo documento é aprovado por um ou mais diretores, quaisquer, que
+  assinam por último. Ele acompanha (sem alterar) o que é feito abaixo dele na árvore, mas não dá o "De acordo" nem
+  decide exclusões.
 
-Enquanto a pessoa não tem setor, nada muda para ela: vê o que é seu, e o De acordo continua opcional. O ofício
-externo, porém, já pede a assinatura de um diretor (qualquer diretor, se não houver um acima do autor).
+Enquanto a pessoa não tem setor, ela vê só o que é seu e o De acordo continua opcional; a aprovação da Direção, não.
 """
 
 from collections.abc import Iterable
@@ -75,6 +79,16 @@ def nivel_de(usuario: Usuario) -> NivelHierarquia:
 def chefia(usuario: Usuario) -> bool:
     """Supervisor para cima: vê o setor e os de baixo."""
     return nivel_de(usuario).ordem >= N.SUPERVISOR.ordem
+
+
+def responsavel(usuario: Usuario) -> bool:
+    """Supervisor ou coordenador: os responsáveis pelos setores, que dão o "De acordo" (o diretor só aprova)."""
+    return nivel_de(usuario) in (N.SUPERVISOR, N.COORDENADOR)
+
+
+def administra_setor(usuario: Usuario) -> bool:
+    """O coordenador: administrador do seu setor (e dos de baixo) nos Ofícios."""
+    return nivel_de(usuario) == N.COORDENADOR
 
 
 # ---------- a árvore ----------
@@ -166,14 +180,25 @@ def ve_pessoa(usuario: Usuario, outro: Usuario | None) -> bool:
     return outro is not None and outro.setor_id is not None and outro.setor_id in setores_visiveis(usuario)
 
 
+def administra_pessoa(usuario: Usuario, outro: Usuario | None) -> bool:
+    """O coordenador administra o trabalho de quem está no setor dele e nos de baixo, o dele inclusive (precisa ter
+    setor)."""
+    return administra_setor(usuario) and ve_pessoa(usuario, outro)
+
+
+def da_administracao(coluna_usuario: ColumnElement, usuario: Usuario) -> ColumnElement[bool]:
+    """Condição SQL de `administra_pessoa`."""
+    return da_equipe(coluna_usuario, usuario) if administra_setor(usuario) else false()
+
+
 # ---------- quem está acima ----------
 
 
 def superiores(db: Session, autor: Usuario, arvore: Arvore | None = None,
                modulo: Modulo = Modulo.DOCUMENTOS) -> list[Usuario]:
-    """Quem pode dar o De acordo no trabalho do autor: ativos, do módulo, num setor do caminho do autor até a raiz e
-    com nível acima do dele. Em ordem: o chefe imediato primeiro (o mais próximo na árvore; no mesmo nó, o de nível
-    mais baixo)."""
+    """Quem pode dar o De acordo no trabalho do autor: supervisores e coordenadores (o diretor só aprova) ativos, do
+    módulo, num setor do caminho do autor até a raiz e com nível acima do dele. Em ordem: o chefe imediato primeiro
+    (o mais próximo na árvore; no mesmo nó, o de nível mais baixo)."""
     if autor.setor_id is None:
         return []
     caminho = (arvore or carregar_arvore(db)).caminho(autor.setor_id)
@@ -183,20 +208,18 @@ def superiores(db: Session, autor: Usuario, arvore: Arvore | None = None,
     pessoas = db.scalars(select(Usuario).where(Usuario.ativo.is_(True), Usuario.setor_id.in_(caminho),
                                                Usuario.id != autor.id)).unique().all()
     acima = [p for p in pessoas
-             if nivel_de(p).ordem > meu and chefia(p) and p.tem_acesso(modulo) and not p.primeiro_acesso_pendente]
+             if nivel_de(p).ordem > meu and responsavel(p) and p.tem_acesso(modulo) and not p.primeiro_acesso_pendente]
     return sorted(acima, key=lambda p: (caminho.index(p.setor_id), nivel_de(p).ordem, p.nome.lower()))
 
 
-def diretores_para(db: Session, autor: Usuario, arvore: Arvore | None = None) -> list[Usuario]:
-    """Os diretores que podem assinar por último o ofício externo do autor: os que estão acima dele ou, se ele não
-    tem setor (ou não há diretor acima), qualquer diretor ativo do módulo Documentos."""
-    acima = [p for p in superiores(db, autor, arvore) if nivel_de(p) == N.DIRETOR]
-    if acima:
-        return acima
+def diretores_para(db: Session, autor: Usuario) -> list[Usuario]:
+    """Os diretores que podem aprovar o documento do autor: qualquer diretor ativo do módulo Documentos, menos o próprio
+    autor (quem aprova é outra pessoa). Entra também quem ainda não fez o primeiro acesso: o documento sai e espera a
+    assinatura dele (sem isso, a aprovação deixaria de ser exigida enquanto nenhum diretor tivesse entrado)."""
     todos = db.scalars(select(Usuario).where(Usuario.ativo.is_(True), Usuario.id != autor.id)
                        .order_by(Usuario.nome)).unique().all()
     return [p for p in todos
-            if nivel_de(p) == N.DIRETOR and p.tem_acesso(Modulo.DOCUMENTOS) and not p.primeiro_acesso_pendente]
+            if nivel_de(p) == N.DIRETOR and p.tem_acesso(Modulo.DOCUMENTOS)]
 
 
 def eh_diretor(usuario: Usuario | None) -> bool:
@@ -204,8 +227,9 @@ def eh_diretor(usuario: Usuario | None) -> bool:
 
 
 def decide_exclusao_de(usuario: Usuario, solicitante: Usuario | None) -> bool:
-    """Coordenador ou diretor acima de quem pediu a exclusão (o administrador decide todas, à parte).
-    Ninguém decide o próprio pedido: o de um coordenador vai para quem está acima dele (ou o administrador)."""
+    """O coordenador acima de quem pediu a exclusão (o administrador decide todas, à parte; o diretor, não).
+    Ninguém decide o próprio pedido: o coordenador exclui o seu ofício direto, e um pedido dele vai para a coordenação
+    acima (ou o administrador)."""
     if solicitante is None or solicitante.id == usuario.id:
         return False
-    return nivel_de(usuario).ordem >= N.COORDENADOR.ordem and ve_pessoa(usuario, solicitante)
+    return administra_pessoa(usuario, solicitante)

@@ -31,12 +31,28 @@ class Assinante(Esquema):
 
 class AssinaturaOut(Esquema):
     papel: PapelAssinatura
+    usuario_id: int | None = None  # na Aprovação da Direção, qual dos diretores assinou
     nome: str
     cargo: str | None
     assinado_em: datetime
     forma: FormaAssinatura = FormaAssinatura.APP
     cert_nome: str | None = None  # GOV.BR: nome no certificado
     cert_emissor: str | None = None
+
+
+class AprovadorOut(Esquema):
+    """Um diretor da Aprovação da Direção (2.9), como sai no bloco."""
+
+    usuario_id: int | None
+    nome: str
+    cargo: str | None
+    ident: str | None
+
+
+class AprovadorEscolha(Esquema):
+    usuario_id: int
+    cargo: str | None = Field(default=None, max_length=120, description="Vazio: o cargo do cadastro")
+    ident: str | None = Field(default=None, max_length=30, description="Vazio: a matrícula do cadastro")
 
 
 class DocumentoResumo(Esquema):
@@ -51,7 +67,7 @@ class DocumentoResumo(Esquema):
     destino: str | None  # destinatário (modelos externos) ou o "Para" (internos)
     elaborador_nome: str
     validador_nome: str | None
-    aprovador_nome: str | None = None
+    aprovadores_nomes: list[str] = []  # a Aprovação da Direção
     data_documento: date | None
     atualizado_em: datetime
     forma_assinatura: FormaAssinatura
@@ -150,10 +166,7 @@ class DocumentoOut(Esquema):
     validador_nome: str | None
     validador_cargo: str | None
     validador_ident: str | None
-    aprovador_id: int | None = None  # ofício externo: o diretor que assina por último
-    aprovador_nome: str | None = None
-    aprovador_cargo: str | None = None
-    aprovador_ident: str | None = None
+    aprovadores: list[AprovadorOut] = []  # a Aprovação da Direção: um ou mais diretores, que assinam por último
     codigo: str | None
     hash_conteudo: str | None
     forma_assinatura: FormaAssinatura
@@ -189,7 +202,7 @@ class DocumentoOut(Esquema):
     pendencias: list[str] = []  # o que falta para emitir (rascunho)
     # O que a hierarquia pede (só para quem edita o rascunho)
     de_acordo_obrigatorio: bool = False  # há alguém acima de quem elaborou: o De acordo dele é obrigatório
-    diretor_obrigatorio: bool = False  # ofício externo: um diretor assina por último
+    diretor_obrigatorio: bool = False  # 2.9: todo documento é aprovado por um ou mais diretores (se houver diretor)
     chefe_sugerido_id: int | None = None  # o chefe imediato
 
 
@@ -223,9 +236,8 @@ class DocumentoAtualizar(Esquema):
     validador_nome: str | None = Field(default=None, max_length=120)
     validador_cargo: str | None = Field(default=None, max_length=120)
     validador_ident: str | None = Field(default=None, max_length=30)
-    aprovador_id: int | None = Field(default=None, description="Ofício externo: o diretor que assina por último")
-    aprovador_cargo: str | None = Field(default=None, max_length=120)
-    aprovador_ident: str | None = Field(default=None, max_length=30)
+    aprovadores: list[AprovadorEscolha] | None = Field(
+        default=None, max_length=9, description="Aprovação da Direção: os diretores, na ordem (substitui a lista)")
     controle: Controle | None = Field(default=None, description="Documento controlado (o histórico não muda por aqui)")
 
 
@@ -370,7 +382,7 @@ class Verificacao(Esquema):
     assunto: str
     elaborador_nome: str
     validador_nome: str | None
-    aprovador_nome: str | None = None
+    aprovadores_nomes: list[str] = []
     emitido_em: datetime | None
     forma_assinatura: FormaAssinatura
     assinaturas: list[AssinaturaOut]

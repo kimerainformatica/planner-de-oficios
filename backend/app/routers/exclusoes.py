@@ -1,11 +1,11 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import and_, false, func, or_, select, true
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.orm import selectinload
 
 from app.deps import ACESSO_OFICIOS, DbDep, SettingsDep, UsuarioDep, eh_admin
-from app.models import NivelHierarquia, Oficio, SolicitacaoExclusao, StatusSolicitacao, Usuario
+from app.models import Oficio, SolicitacaoExclusao, StatusSolicitacao, Usuario
 from app.schemas import SolicitacaoDecidir, SolicitacaoOut
 from app.services import hierarquia
 from app.services.auditoria import Acao, registrar
@@ -15,10 +15,8 @@ router = APIRouter(prefix="/api/exclusoes", tags=["Pedidos de exclusão"], depen
 
 
 def _decide_equipe(usuario: Usuario):
-    """Pedidos que o coordenador ou o diretor decide: os de quem está no setor dele e nos de baixo."""
-    if hierarquia.nivel_de(usuario).ordem < NivelHierarquia.COORDENADOR.ordem:
-        return false()
-    return and_(hierarquia.da_equipe(SolicitacaoExclusao.solicitante_id, usuario),
+    """Pedidos que o coordenador decide (2.9: o diretor, não): os de quem está no setor dele e nos de baixo."""
+    return and_(hierarquia.da_administracao(SolicitacaoExclusao.solicitante_id, usuario),
                 SolicitacaoExclusao.solicitante_id != usuario.id)  # o próprio pedido, outro decide
 
 
@@ -39,11 +37,11 @@ def _saida(pedido: SolicitacaoExclusao, usuario: Usuario) -> SolicitacaoOut:
 def _exigir_decisor(usuario: Usuario, pedido: SolicitacaoExclusao) -> None:
     if not _pode_decidir(usuario, pedido):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
-                            "Quem decide é o administrador ou o coordenador/diretor do setor de quem pediu")
+                            "Quem decide é o administrador ou o coordenador do setor de quem pediu")
 
 
 @router.get("", response_model=list[SolicitacaoOut],
-            summary="Admin: todos os pedidos · coordenador e diretor: os seus e os da equipe · os outros: os seus")
+            summary="Admin: todos os pedidos · coordenador: os seus e os da equipe · os outros: os seus")
 def listar(
     db: DbDep,
     usuario: UsuarioDep,

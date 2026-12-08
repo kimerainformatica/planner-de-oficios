@@ -127,13 +127,14 @@ def test_numeracao_continua_a_do_planner(api, ana, bruno):
 
 
 def test_de_acordo_assinatura_eletronica_e_visibilidade(api, ana, bruno, admin, paulo, master):
-    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'bruno')}", json={"cargo": "direcao_tecnica", "matricula": "77",
+    # 2.9: o De acordo é de supervisor ou coordenador (o diretor só aprova)
+    api.patch(f"/api/usuarios/{_usuario_id(api, master, 'bruno')}", json={"cargo": "gerencia_operacional", "matricula": "77",
                                                                      "registro": {"conselho": "CRO", "numero": "1234", "uf": "MA"}},
               headers=master)
     bruno_id = _usuario_id(api, master, "bruno")
     assert any(p["id"] == bruno_id for p in api.get("/api/documentos/assinantes", headers=ana).json())
     doc = _memorando_pronto(api, ana, validador_id=bruno_id)  # o memorando (interno) é assinado no app
-    assert (doc["validador_nome"], doc["validador_cargo"], doc["validador_ident"]) == ("Bruno", "Diretor(a) Técnico(a)", "77")
+    assert (doc["validador_nome"], doc["validador_cargo"], doc["validador_ident"]) == ("Bruno", "Gerente Operacional", "77")
     me = _usuario_id(api, master, "ana")
     assert api.patch(f"/api/documentos/{doc['id']}", json={"validador_id": me}, headers=ana).status_code == 400
 
@@ -153,7 +154,7 @@ def test_de_acordo_assinatura_eletronica_e_visibilidade(api, ana, bruno, admin, 
     assert r.status_code == 400 and r.json()["detail"] == "Senha incorreta"
     r = api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-bruno"}, headers=bruno)
     assert r.status_code == 200, r.text
-    assert [(a["papel"], a["nome"], a["cargo"]) for a in r.json()["assinaturas"]] == [("VALIDADOR", "Bruno", "Diretor(a) Técnico(a)")]
+    assert [(a["papel"], a["nome"], a["cargo"]) for a in r.json()["assinaturas"]] == [("VALIDADOR", "Bruno", "Gerente Operacional")]
     assert api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-bruno"},
                     headers=bruno).status_code == 409
     assert api.post(f"/api/documentos/{doc['id']}/assinar", json={"senha": "senha-admin"},

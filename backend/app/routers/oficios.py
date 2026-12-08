@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from app.deps import ACESSO_OFICIOS, AdminDep, CalendarioDep, DbDep, HojeDep, SettingsDep, UsuarioDep, eh_admin
+from app.deps import ACESSO_OFICIOS, CalendarioDep, DbDep, HojeDep, SettingsDep, UsuarioDep, eh_admin
 from app.models import Destinatario, Modulo, Oficio, SolicitacaoExclusao, StatusOficio, StatusSolicitacao, Usuario
 from app.schemas import (
     ConsultaLista,
@@ -27,6 +27,7 @@ from app.services.oficios import (
     ajustar_etapa_recebimento,
     alterar_status,
     buscar_oficio,
+    buscar_para_administrar,
     cadastrar_oficio,
     corrigir_recebimento,
     corrigir_resposta,
@@ -226,11 +227,11 @@ def mudar_status(
                          usuario=usuario)
 
 
-# ---------- correções do admin ----------
+# ---------- correções do admin (2.9: e do coordenador, no setor dele) ----------
 
 
 @router.patch("/{oficio_id}/resposta", response_model=OficioDetalhe,
-              summary="Admin/master: corrige resultado, data e observação da resposta atual")
+              summary="Admin/master ou coordenador do setor: corrige resultado, data e observação da resposta atual")
 def editar_resposta(
     oficio_id: int,
     dados: RespostaCorrigir,
@@ -238,9 +239,9 @@ def editar_resposta(
     settings: SettingsDep,
     calendario: CalendarioDep,
     hoje: HojeDep,
-    admin: AdminDep,
+    admin: UsuarioDep,
 ):
-    oficio = buscar_oficio(db, oficio_id, admin, detalhe=True)
+    oficio = buscar_para_administrar(db, oficio_id, admin)
     mudancas = corrigir_resposta(db, oficio, dados.model_dump(exclude_unset=True), admin, hoje)
     if mudancas:
         registrar(db, admin, Acao.RESPOSTA_CORRIGIDA,
@@ -252,7 +253,7 @@ def editar_resposta(
 
 
 @router.patch("/{oficio_id}/recebimento", response_model=OficioDetalhe,
-              summary="Admin/master: corrige data e observação do recebimento")
+              summary="Admin/master ou coordenador do setor: corrige data e observação do recebimento")
 def editar_recebimento(
     oficio_id: int,
     dados: RecebimentoCorrigir,
@@ -260,9 +261,9 @@ def editar_recebimento(
     settings: SettingsDep,
     calendario: CalendarioDep,
     hoje: HojeDep,
-    admin: AdminDep,
+    admin: UsuarioDep,
 ):
-    oficio = buscar_oficio(db, oficio_id, admin, detalhe=True)
+    oficio = buscar_para_administrar(db, oficio_id, admin)
     mudancas = corrigir_recebimento(oficio, dados.model_dump(exclude_unset=True), hoje)
     if mudancas:
         registrar(db, admin, Acao.RECEBIMENTO_CORRIGIDO,
@@ -274,7 +275,7 @@ def editar_recebimento(
 
 
 @router.post("/{oficio_id}/desfazer", response_model=OficioDetalhe,
-             summary="Admin/master: desfaz o recebimento ou, sem ele, a resposta (fica no histórico como desfeito)")
+             summary="Admin/master ou coordenador do setor: desfaz o recebimento ou, sem ele, a resposta (fica no histórico como desfeito)")
 def desfazer(
     oficio_id: int,
     dados: EtapaDesfazer,
@@ -282,9 +283,9 @@ def desfazer(
     settings: SettingsDep,
     calendario: CalendarioDep,
     hoje: HojeDep,
-    admin: AdminDep,
+    admin: UsuarioDep,
 ):
-    oficio = buscar_oficio(db, oficio_id, admin, detalhe=True)
+    oficio = buscar_para_administrar(db, oficio_id, admin)
     anterior, etapa = desfazer_etapa(oficio, dados.motivo, admin)
     registrar(db, admin, Acao.ETAPA_DESFEITA, f"Desfez {etapa} do ofício nº {oficio.numero}", oficio,
               detalhes={"status": {"de": anterior.value, "para": oficio.status.value}, "motivo": dados.motivo})
@@ -294,9 +295,9 @@ def desfazer(
 
 
 @router.delete("/{oficio_id}", status_code=status.HTTP_204_NO_CONTENT,
-               summary="Exclui direto (admin/master). Clientes usam POST /exclusao para pedir.")
-def excluir(oficio_id: int, db: DbDep, settings: SettingsDep, admin: AdminDep):
-    excluir_oficio(db, buscar_oficio(db, oficio_id, admin, detalhe=True), admin, settings)
+               summary="Exclui direto (admin/master ou coordenador do setor). Os outros usam POST /exclusao para pedir.")
+def excluir(oficio_id: int, db: DbDep, settings: SettingsDep, admin: UsuarioDep):
+    excluir_oficio(db, buscar_para_administrar(db, oficio_id, admin), admin, settings)
 
 
 # ---------- pedido de exclusão (cliente) ----------

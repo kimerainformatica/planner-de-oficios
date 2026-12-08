@@ -32,9 +32,10 @@ export function OficioDetalhe() {
   if (consulta.isError) return <ErroBox erro={consulta.error} />;
   const o = consulta.data;
 
-  // O dono e o admin fazem tudo no ofício; quem o vê pela equipe (supervisor, coordenador, diretor) só
-  // acompanha. Só CONFIRMADO e RECEBIDO são finais e a exclusão depende do admin ou do coordenador/diretor.
+  // O dono, o admin e o coordenador do setor (2.9: administrador do seu setor) alteram; o supervisor e o diretor
+  // só acompanham. Correções e exclusão direta: o admin e o coordenador; os outros pedem a exclusão.
   const podeEditar = ehAdmin || o.pode_alterar !== false;
+  const administra = ehAdmin || o.pode_administrar;
   const podeEvidencia = podeEditar;
   const soAcompanha = !podeEditar;
   const pedido = o.exclusao_pendente;
@@ -42,7 +43,7 @@ export function OficioDetalhe() {
   const ultimaResposta = [...o.historico].reverse().find((h) => ativo(h) && ehResposta(h));
   const ultimoRecebimento = recebimentoAtual(o);
   const resposta = respostaAtual(o);
-  const correcoes: Correcoes | null = ehAdmin
+  const correcoes: Correcoes | null = administra
     ? {
         respostaId: resposta?.id,
         recebimentoId: ultimoRecebimento?.id,
@@ -90,7 +91,7 @@ export function OficioDetalhe() {
               <IconeEditar tamanho={18} /> Editar
             </button>
           )}
-          {ehAdmin ? (
+          {administra ? (
             <button className="btn btn-perigo-suave" onClick={() => setModal("excluir")}>
               <IconeLixo tamanho={18} /> Excluir
             </button>
