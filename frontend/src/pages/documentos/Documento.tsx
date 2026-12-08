@@ -24,6 +24,7 @@ const CAMPOS: (keyof CamposDocumento)[] = [
   "assunto", "vocativo", "corpo", "fecho", "dest_tratamento", "dest_nome", "dest_cargo", "dest_endereco", "de", "para",
   "registrar_no_planner", "oficio_tipo", "destinatario_tipo", "destinatario_setor", "elaborador_cargo", "elaborador_ident", "validador_id",
   "validador_nome", "validador_cargo", "validador_ident", "forma_assinatura", "controle",
+  "aprovador_id", "aprovador_cargo", "aprovador_ident",
 ];
 
 function camposDe(d: Doc): CamposDocumento {
@@ -151,7 +152,10 @@ function Editor({ doc }: { doc: Doc }) {
   const [emitindo, setEmitindo] = useState(false);
   const [descartando, setDescartando] = useState(false);
   const tipos = useQuery({ queryKey: ["tipos"], queryFn: listarTipos, enabled: doc.integra_planner && doc.usa_planner });
-  const assinantes = useQuery({ queryKey: ["assinantes"], queryFn: listarAssinantes });
+  const assinantes = useQuery({ queryKey: ["assinantes", "validador"], queryFn: () => listarAssinantes() });
+  // ofício externo: o diretor que assina por último (2.8)
+  const diretores = useQuery({ queryKey: ["assinantes", "aprovador"], queryFn: () => listarAssinantes("aprovador"),
+    enabled: externo });
 
   const salvar = useMutation({
     mutationFn: (dados: CamposDocumento) => {
@@ -164,15 +168,18 @@ function Editor({ doc }: { doc: Doc }) {
     onSuccess: (novo, enviado) => {
       // compara com o que foi enviado (o servidor guarda texto vazio como nulo; assim não fica salvando em laço)
       const antes = JSON.parse(salvo.current) as CamposDocumento;
-      if (antes.validador_id !== enviado.validador_id) {
-        // trocou a pessoa do "De acordo": o servidor completa nome, cargo e ID com o cadastro dela
-        const sinc = { validador_id: novo.validador_id, validador_nome: novo.validador_nome,
-          validador_cargo: novo.validador_cargo, validador_ident: novo.validador_ident };
-        salvo.current = JSON.stringify({ ...enviado, ...sinc });
-        setF((a) => ({ ...a, ...sinc }));
-      } else {
-        salvo.current = JSON.stringify(enviado);
-      }
+      // trocou a pessoa do "De acordo" ou da Direção: o servidor completa cargo e ID com o cadastro dela
+      const sinc: Partial<CamposDocumento> = {
+        ...(antes.validador_id !== enviado.validador_id
+          ? { validador_id: novo.validador_id, validador_nome: novo.validador_nome,
+              validador_cargo: novo.validador_cargo, validador_ident: novo.validador_ident }
+          : {}),
+        ...(antes.aprovador_id !== enviado.aprovador_id
+          ? { aprovador_id: novo.aprovador_id, aprovador_cargo: novo.aprovador_cargo, aprovador_ident: novo.aprovador_ident }
+          : {}),
+      };
+      salvo.current = JSON.stringify({ ...enviado, ...sinc });
+      if (Object.keys(sinc).length) setF((a) => ({ ...a, ...sinc }));
       qc.setQueryData(["documento", doc.id], novo);
     },
     onError: (e) => avisar(e.message, "erro"),
@@ -201,6 +208,8 @@ function Editor({ doc }: { doc: Doc }) {
   }
 
   const escolhaDeAcordo = f.validador_id ? String(f.validador_id) : f.validador_nome !== null ? "outra" : "";
+  const acimaDeMim = assinantes.data?.filter((p) => p.acima) ?? [];
+  const outrasPessoas = assinantes.data?.filter((p) => !p.acima) ?? [];
 
   // imagem no texto: enviada e posta como "[imagem N]" numa linha própria, onde está o cursor
   const texto = useRef<HTMLTextAreaElement>(null);
@@ -413,7 +422,12 @@ function Editor({ doc }: { doc: Doc }) {
               </Campo>
             </div>
             <h3 className="subtitulo-secao">{controlado ? "Revisão" : "De acordo"}</h3>
-            <Campo rotulo={controlado ? "Quem revisa (sai na capa e no histórico)" : "Quem valida"}>
+            {!controlado && atual.de_acordo_obrigatorio && (
+              <p className="texto-suave">
+                Obrigatório: o “De acordo” é de quem está acima de você no setor (o chefe imediato aparece primeiro).
+              </p>
+            )}
+            <Campo rotulo={controlado ? "Quem revisa (sai na capa e no histórico)" : atual.de_acordo_obrigatorio ? "Quem valida *" : "Quem valida"}>
               {(i) => (
                 <select id={i} className="input" value={escolhaDeAcordo} onChange={(e) => {
                   const v = e.target.value;
@@ -426,7 +440,20 @@ function Editor({ doc }: { doc: Doc }) {
                   }
                 }}>
                   <option value="">{controlado ? "Sem revisão" : "Sem “De acordo”"}</option>
-                  {assinantes.data?.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` · ${p.cargo}` : ""}</option>)}
+                  {acimaDeMim.length > 0 && (
+                    <optgroup label="Acima de você no setor">
+                      {acimaDeMim.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nome}{p.cargo ? ` · ${p.cargo}` : ""}{p.sugerido ? " (chefe imediato)" : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {outrasPessoas.length > 0 && (acimaDeMim.length > 0 ? (
+                    <optgroup label="Outras pessoas">
+                      {outrasPessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` · ${p.cargo}` : ""}</option>)}
+                    </optgroup>
+                  ) : outrasPessoas.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` · ${p.cargo}` : ""}</option>))}
                   <option value="outra">
                     {f.forma_assinatura === "GOVBR" ? "Outra pessoa (GOV.BR ou à mão)" : "Outra pessoa (só assinatura à mão)"}
                   </option>
@@ -448,6 +475,46 @@ function Editor({ doc }: { doc: Doc }) {
                     onChange={(e) => muda("validador_ident")(e.target.value)} />}
                 </Campo>
               </div>
+            )}
+            {externo && ((diretores.data?.length ?? 0) > 0 || f.aprovador_id) && (
+              <>
+                <h3 className="subtitulo-secao">Aprovação da Direção</h3>
+                <p className="texto-suave">
+                  {atual.diretor_obrigatorio
+                    ? "Obrigatório no ofício externo: um diretor assina por último, depois de quem elaborou e do “De acordo”."
+                    : "Dispensada: quem elaborou ou quem dá o “De acordo” já é diretor."}
+                </p>
+                <div className="grade-3">
+                  <Campo rotulo={atual.diretor_obrigatorio ? "Diretor *" : "Diretor"}>
+                    {(i) => (
+                      <select id={i} className="input" value={f.aprovador_id ?? ""} onChange={(e) => {
+                        const v = e.target.value;
+                        const p = diretores.data?.find((x) => x.id === Number(v));
+                        setF((a) => ({ ...a, aprovador_id: v ? Number(v) : null, aprovador_cargo: p?.cargo ?? null,
+                          aprovador_ident: p?.matricula ?? null }));
+                      }}>
+                        <option value="">{atual.diretor_obrigatorio ? "Escolha o diretor" : "Sem assinatura da Direção"}</option>
+                        {diretores.data?.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` · ${p.cargo}` : ""}</option>)}
+                        {f.aprovador_id && !diretores.data?.some((p) => p.id === f.aprovador_id) && (
+                          <option value={f.aprovador_id}>{atual.aprovador_nome ?? "Diretor escolhido"}</option>
+                        )}
+                      </select>
+                    )}
+                  </Campo>
+                  {f.aprovador_id && (
+                    <>
+                      <Campo rotulo="Cargo *">
+                        {(i) => <input id={i} className="input" maxLength={120} value={f.aprovador_cargo ?? ""}
+                          onChange={(e) => muda("aprovador_cargo")(e.target.value)} />}
+                      </Campo>
+                      <Campo rotulo={doc.modelo.rotulo_ident || "Matrícula"}>
+                        {(i) => <input id={i} className="input" maxLength={30} value={f.aprovador_ident ?? ""}
+                          onChange={(e) => muda("aprovador_ident")(e.target.value)} />}
+                      </Campo>
+                    </>
+                  )}
+                </div>
+              </>
             )}
           </section>
 
@@ -524,7 +591,9 @@ function ModalEmitir({ doc, aoFechar, aoEmitir }: { doc: Doc; aoFechar: () => vo
 
 // ---------- emitido, cancelado ou rascunho de outra pessoa ----------
 
-const ROTULO_PAPEL: Record<PapelAssinatura, string> = { ELABORADOR: "Quem elaborou", VALIDADOR: "De acordo" };
+const ROTULO_PAPEL: Record<PapelAssinatura, string> = {
+  ELABORADOR: "Quem elaborou", VALIDADOR: "De acordo", APROVADOR: "Aprovação da Direção",
+};
 
 function Visao({ doc }: { doc: Doc }) {
   const usaPlanner = useAuth().modulos.includes("OFICIOS");
@@ -562,6 +631,7 @@ function Visao({ doc }: { doc: Doc }) {
   const blocos: { papel: PapelAssinatura; nome: string; cargo: string | null }[] = [
     { papel: "ELABORADOR", nome: doc.elaborador_nome, cargo: doc.elaborador_cargo },
     ...(doc.validador_nome ? [{ papel: "VALIDADOR" as const, nome: doc.validador_nome, cargo: doc.validador_cargo }] : []),
+    ...(doc.aprovador_nome ? [{ papel: "APROVADOR" as const, nome: doc.aprovador_nome, cargo: doc.aprovador_cargo }] : []),
   ];
 
   return (
@@ -747,12 +817,12 @@ function ModalAssinar({ doc, papel, aoFechar, aoAssinar }: {
 }) {
   const [senha, setSenha] = useState("");
   const assinar = useMutation({ mutationFn: () => assinarDocumento(doc.id, senha), onSuccess: (d) => { aoAssinar(d); aoFechar(); } });
-  const nome = papel === "ELABORADOR" ? doc.elaborador_nome : doc.validador_nome;
+  const nome = papel === "ELABORADOR" ? doc.elaborador_nome : papel === "APROVADOR" ? doc.aprovador_nome : doc.validador_nome;
   return (
     <Modal titulo={`Assinar o ${doc.titulo}`} aoFechar={aoFechar}>
       <form className="formulario" onSubmit={(e) => { e.preventDefault(); assinar.mutate(); }}>
         <p>
-          Você assina como <strong>{nome}</strong> ({papel === "ELABORADOR" ? "quem elaborou" : "De acordo"}). A assinatura fica
+          Você assina como <strong>{nome}</strong> ({papel === "ELABORADOR" ? "quem elaborou" : papel === "APROVADOR" ? "Aprovação da Direção, por último" : "De acordo"}). A assinatura fica
           registrada com data, hora e o computador usado, e aparece no PDF no lugar da assinatura à mão.
         </p>
         <Campo rotulo="Confirme a sua senha">

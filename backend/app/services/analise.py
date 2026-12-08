@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import Settings
 from app.models import Destinatario, Modulo, NivelAlerta, Oficio, StatusOficio, TipoOficio, Usuario
 from app.schemas import Analise, FiltrosConsulta, Grupo, Indicadores, Mes, Prazos
+from app.services import hierarquia
 from app.services.oficios import Limites, filtros_sql
 from app.services.prazos import Calendario, classificar
 
@@ -241,7 +242,7 @@ def analisar(
             (acc.grupo(str(i), nomes_cliente[i]) for i, acc in por_cliente.items()),
             key=lambda g: (-g.total, g.rotulo),
         )
-        if usuario.eh_admin_no(Modulo.OFICIOS)
+        if usuario.eh_admin_no(Modulo.OFICIOS) or hierarquia.ve_equipe(usuario)  # quem vê mais de uma pessoa
         else [],
         por_mes=por_mes,
     )

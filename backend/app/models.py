@@ -59,6 +59,29 @@ class Modulo(str, enum.Enum):
 MODULOS_VISAO_CLINICA = (Modulo.VC_CLINICA, Modulo.VC_FATURAMENTO, Modulo.VC_AUDITORIAS)
 
 
+class NivelHierarquia(str, enum.Enum):
+    """Nível da pessoa na hierarquia da unidade (migração 0026). Sai do cargo (services/hierarquia.py) e o MASTER pode
+    ajustar por pessoa. Quem é supervisor para cima vê os ofícios e documentos do seu setor e dos setores abaixo dele
+    e dá o "De acordo" neles; o diretor também assina por último o ofício externo."""
+
+    AUXILIAR = "AUXILIAR"
+    SUPERVISOR = "SUPERVISOR"
+    COORDENADOR = "COORDENADOR"
+    DIRETOR = "DIRETOR"
+
+    @property
+    def ordem(self) -> int:
+        return list(NivelHierarquia).index(self)
+
+
+class TipoSetor(str, enum.Enum):
+    """Nó da árvore de setores: Diretoria → Coordenação → Setor (migração 0026)."""
+
+    DIRETORIA = "DIRETORIA"
+    COORDENACAO = "COORDENACAO"
+    SETOR = "SETOR"
+
+
 class StatusSolicitacao(str, enum.Enum):
     PENDENTE = "PENDENTE"
     APROVADA = "APROVADA"
@@ -138,7 +161,14 @@ class Usuario(Base):
     conselho_uf: Mapped[str | None] = mapped_column(String(2))
     # Senha provisória (criada ou redefinida por um administrador): no próximo acesso a pessoa troca antes de usar
     trocar_senha: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Setor da pessoa na árvore da unidade e o nível dela (migração 0026). Sem nível gravado, vale o do cargo
+    # (services/hierarquia.py). Supervisor para cima: o setor é o que ele chefia (vê esse e os de baixo).
+    setor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("setores.id", ondelete="SET NULL", name="fk_usuario_setor"), index=True)
+    nivel: Mapped[NivelHierarquia | None] = mapped_column(Enum(NivelHierarquia, name="nivel_hierarquia"))
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    setor: Mapped["Setor | None"] = relationship(lazy="joined")
 
     # `perfil` é global: MASTER (acesso total a todos os módulos) ou CLIENTE (comum). O papel de quem não é
     # MASTER em cada módulo (ADMIN ou CLIENTE) vem de `modulos`.
@@ -217,6 +247,24 @@ class UsuarioModulo(Base):
 
     usuario: Mapped[Usuario] = relationship(back_populates="modulos")
     empresa: Mapped["EmpresaManutencao | None"] = relationship(lazy="selectin")
+
+
+class Setor(Base):
+    """Setor da unidade, numa árvore: Diretoria → Coordenação → Setor (migração 0026). Cadastrado pelo MASTER.
+    Quem é supervisor para cima vê o que é feito no nó dele e em todos os nós abaixo. Desativado, some das escolhas,
+    mas quem estava nele continua (e a visão de quem está acima também)."""
+
+    __tablename__ = "setores"
+    __table_args__ = (UniqueConstraint("pai_id", "nome", name="uk_setor_nome"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nome: Mapped[str] = mapped_column(String(80))
+    tipo: Mapped[TipoSetor] = mapped_column(Enum(TipoSetor, name="tipo_setor"), default=TipoSetor.SETOR)
+    pai_id: Mapped[int | None] = mapped_column(
+        ForeignKey("setores.id", ondelete="RESTRICT", name="fk_setor_pai"), index=True)
+    ordem: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class CargoNome(Base):
@@ -712,7 +760,8 @@ class StatusDocumento(str, enum.Enum):
 
 class PapelAssinatura(str, enum.Enum):
     ELABORADOR = "ELABORADOR"  # quem elaborou (o autor)
-    VALIDADOR = "VALIDADOR"  # o "De acordo"
+    VALIDADOR = "VALIDADOR"  # o "De acordo" (o chefe imediato)
+    APROVADOR = "APROVADOR"  # o diretor que assina por último o ofício externo (migração 0026)
 
 
 class FormaAssinatura(str, enum.Enum):
@@ -835,6 +884,12 @@ class Documento(Base):
     validador_nome: Mapped[str | None] = mapped_column(String(120))
     validador_cargo: Mapped[str | None] = mapped_column(String(120))
     validador_ident: Mapped[str | None] = mapped_column(String(30))
+    # Ofício externo: o diretor que assina por último, depois de quem elaborou e do De acordo (migração 0026)
+    aprovador_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL", name="fk_documento_aprovador"), index=True)
+    aprovador_nome: Mapped[str | None] = mapped_column(String(120))
+    aprovador_cargo: Mapped[str | None] = mapped_column(String(120))
+    aprovador_ident: Mapped[str | None] = mapped_column(String(30))
 
     codigo: Mapped[str | None] = mapped_column(String(12), unique=True)  # código de verificação
     hash_conteudo: Mapped[str | None] = mapped_column(String(64))
@@ -870,6 +925,7 @@ class Documento(Base):
 
     autor: Mapped[Usuario] = relationship(foreign_keys=[autor_id], lazy="joined")
     validador: Mapped[Usuario | None] = relationship(foreign_keys=[validador_id], lazy="joined")
+    aprovador: Mapped[Usuario | None] = relationship(foreign_keys=[aprovador_id], lazy="joined")
     cancelado_por: Mapped[Usuario | None] = relationship(foreign_keys=[cancelado_por_id])
     oficio: Mapped[Oficio | None] = relationship(lazy="joined")
     modelo: Mapped[ModeloDocumento] = relationship(lazy="joined")

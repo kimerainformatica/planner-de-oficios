@@ -17,6 +17,7 @@ function tela<M extends Record<string, unknown>>(carregar: () => Promise<M>, nom
 
 const Modulos = tela(() => import("./pages/Modulos"), "Modulos");
 const Usuarios = tela(() => import("./pages/Usuarios"), "Usuarios");
+const Setores = tela(() => import("./pages/Setores"), "Setores");
 const MinhaConta = tela(() => import("./pages/MinhaConta"), "MinhaConta");
 const Verificar = tela(() => import("./pages/documentos/Verificar"), "Verificar");
 // Ofícios
@@ -75,6 +76,12 @@ function SoAdminDe({ modulo, volta }: { modulo: Modulo; volta: string }) {
   return ehAdminNo(modulo) ? <Outlet /> : <Navigate to={volta} replace />;
 }
 
+/** Só o MASTER: a árvore de setores e a hierarquia (2.8). */
+function SoMaster() {
+  const { ehMaster } = useAuth();
+  return ehMaster ? <Outlet /> : <Navigate to="/modulos" replace />;
+}
+
 /** MASTER ou administrador de algum módulo: gestão de usuários. */
 function SoGestor() {
   const { ehGestor } = useAuth();
@@ -96,6 +103,9 @@ export function App() {
             <Route path="conta" element={<MinhaConta />} />
             <Route element={<SoGestor />}>
               <Route path="usuarios" element={<Usuarios />} />
+            </Route>
+            <Route element={<SoMaster />}>
+              <Route path="setores" element={<Setores />} />
             </Route>
 
             {/* Módulo Manutenções Integradas */}

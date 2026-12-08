@@ -68,7 +68,7 @@ def listar(
     ).all()
 
     return PaginaOficios(
-        itens=[montar_oficio(o, calendario, hoje, settings) for o in oficios],
+        itens=[montar_oficio(o, calendario, hoje, settings, usuario=usuario) for o in oficios],
         total=total,
         pagina=pagina,
         por_pagina=por_pagina,
@@ -112,14 +112,16 @@ def criar(
 
     oficio = cadastrar_oficio(db, dados, dono_id, usuario)
     db.commit()
-    return montar_oficio(buscar_oficio(db, oficio.id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True)
+    return montar_oficio(buscar_oficio(db, oficio.id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True,
+                         usuario=usuario)
 
 
 @router.get("/{oficio_id}", response_model=OficioDetalhe)
 def detalhar(
     oficio_id: int, db: DbDep, settings: SettingsDep, calendario: CalendarioDep, hoje: HojeDep, usuario: UsuarioDep
 ):
-    return montar_oficio(buscar_oficio(db, oficio_id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True)
+    return montar_oficio(buscar_oficio(db, oficio_id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True,
+                         usuario=usuario)
 
 
 @router.get("/{oficio_id}/documento/pdf",
@@ -150,7 +152,7 @@ def atualizar(
     hoje: HojeDep,
     usuario: UsuarioDep,
 ):
-    oficio = buscar_oficio(db, oficio_id, usuario, detalhe=True)
+    oficio = buscar_oficio(db, oficio_id, usuario, detalhe=True, alterar=True)
     alteracoes = {k: v for k, v in dados.model_dump(exclude_unset=True).items() if v is not None or k in APAGAVEIS}
     numero = alteracoes.get("numero", oficio.numero)
     data_oficio = alteracoes.get("data_oficio", oficio.data_oficio)
@@ -188,7 +190,8 @@ def atualizar(
         registrar(db, usuario, Acao.OFICIO_EDITADO,
                   f"Editou o ofício nº {oficio.numero} ({campos_legiveis(mudancas)})", oficio, detalhes=mudancas)
     db.commit()
-    return montar_oficio(buscar_oficio(db, oficio_id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True)
+    return montar_oficio(buscar_oficio(db, oficio_id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True,
+                         usuario=usuario)
 
 
 @router.patch(
@@ -206,7 +209,7 @@ def mudar_status(
     usuario: UsuarioDep,
 ):
     # buscar_oficio aplica o escopo: ofício de outro cliente responde 404.
-    oficio = buscar_oficio(db, oficio_id, usuario)
+    oficio = buscar_oficio(db, oficio_id, usuario, alterar=True)
     anterior = oficio.status
     novo = alterar_status(db, oficio, dados.status, dados.data_resposta, dados.data_recebimento, dados.observacao,
                           usuario, hoje)
@@ -219,7 +222,8 @@ def mudar_status(
                         **{k: str(v) for k, v in data_registrada.items() if v},
                         **({"observacao": dados.observacao} if dados.observacao else {})})
     db.commit()
-    return montar_oficio(buscar_oficio(db, oficio_id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True)
+    return montar_oficio(buscar_oficio(db, oficio_id, usuario, detalhe=True), calendario, hoje, settings, detalhe=True,
+                         usuario=usuario)
 
 
 # ---------- correções do admin ----------
@@ -243,7 +247,8 @@ def editar_resposta(
                   f"Corrigiu a resposta do ofício nº {oficio.numero} ({campos_legiveis(mudancas)})", oficio,
                   detalhes=mudancas)
     db.commit()
-    return montar_oficio(buscar_oficio(db, oficio_id, admin, detalhe=True), calendario, hoje, settings, detalhe=True)
+    return montar_oficio(buscar_oficio(db, oficio_id, admin, detalhe=True), calendario, hoje, settings, detalhe=True,
+                         usuario=admin)
 
 
 @router.patch("/{oficio_id}/recebimento", response_model=OficioDetalhe,
@@ -264,7 +269,8 @@ def editar_recebimento(
                   f"Corrigiu o recebimento do ofício nº {oficio.numero} ({campos_legiveis(mudancas)})", oficio,
                   detalhes=mudancas)
     db.commit()
-    return montar_oficio(buscar_oficio(db, oficio_id, admin, detalhe=True), calendario, hoje, settings, detalhe=True)
+    return montar_oficio(buscar_oficio(db, oficio_id, admin, detalhe=True), calendario, hoje, settings, detalhe=True,
+                         usuario=admin)
 
 
 @router.post("/{oficio_id}/desfazer", response_model=OficioDetalhe,
@@ -283,7 +289,8 @@ def desfazer(
     registrar(db, admin, Acao.ETAPA_DESFEITA, f"Desfez {etapa} do ofício nº {oficio.numero}", oficio,
               detalhes={"status": {"de": anterior.value, "para": oficio.status.value}, "motivo": dados.motivo})
     db.commit()
-    return montar_oficio(buscar_oficio(db, oficio_id, admin, detalhe=True), calendario, hoje, settings, detalhe=True)
+    return montar_oficio(buscar_oficio(db, oficio_id, admin, detalhe=True), calendario, hoje, settings, detalhe=True,
+                         usuario=admin)
 
 
 @router.delete("/{oficio_id}", status_code=status.HTTP_204_NO_CONTENT,
@@ -298,7 +305,7 @@ def excluir(oficio_id: int, db: DbDep, settings: SettingsDep, admin: AdminDep):
 @router.post("/{oficio_id}/exclusao", response_model=SolicitacaoOut, status_code=status.HTTP_201_CREATED,
              summary="Pede a um admin a exclusão do ofício")
 def solicitar_exclusao(oficio_id: int, dados: SolicitacaoCriar, db: DbDep, usuario: UsuarioDep):
-    oficio = buscar_oficio(db, oficio_id, usuario, detalhe=True)
+    oficio = buscar_oficio(db, oficio_id, usuario, detalhe=True, alterar=True)
     if oficio.exclusao_pendente is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Já existe um pedido de exclusão aguardando um administrador")
     pedido = SolicitacaoExclusao(oficio_id=oficio.id, referencia=f"Ofício nº {oficio.numero} · {oficio.dono.nome}",

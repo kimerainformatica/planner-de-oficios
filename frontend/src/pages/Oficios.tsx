@@ -52,7 +52,8 @@ function TextoPrazo({ oficio: o }: { oficio: Oficio }) {
 }
 
 export function Oficios() {
-  const { ehAdmin } = useAuth();
+  const { ehAdmin, veEquipe } = useAuth();
+  const verDono = ehAdmin || veEquipe; // supervisor para cima vê os ofícios da equipe
   const tipos = useTipos();
   const navegar = useNavigate();
   const [sp, setSp] = useSearchParams();
@@ -95,7 +96,7 @@ export function Oficios() {
           <h1>Ofícios</h1>
           <p className="texto-suave">
             {consulta.data ? `${consulta.data.total} encontrado(s)` : " "}
-            {!ehAdmin && " · apenas os ofícios cadastrados por você"}
+            {!ehAdmin && (veEquipe ? " · os seus e os da sua equipe" : " · apenas os ofícios cadastrados por você")}
           </p>
         </div>
         <Link to="/oficios/novo" className="btn btn-primario">
@@ -230,7 +231,7 @@ export function Oficios() {
                     <strong>Ofício nº {o.numero}</strong>
                     <small className="texto-suave">
                       {data(o.data_oficio)} · {tipos.rotulo(o.tipo, true)}
-                      {ehAdmin && ` · ${o.dono.nome}`}
+                      {verDono && ` · ${o.dono.nome}`}
                     </small>
                     <TextoPrazo oficio={o} />
                     {destinatarioTexto(o) && <small className="item-destino">Para: {destinatarioTexto(o)}</small>}
@@ -251,7 +252,7 @@ export function Oficios() {
                   <th>Nº</th>
                   <th>Data</th>
                   <th>Tipo · Destinatário</th>
-                  {ehAdmin && <th>Cliente</th>}
+                  {verDono && <th>{ehAdmin ? "Cliente" : "Cadastrado por"}</th>}
                   <th>Status</th>
                   <th>Prazo</th>
                   <th>Observação</th>
@@ -279,7 +280,7 @@ export function Oficios() {
                         {destinatarioTexto(o) ? `Para: ${destinatarioTexto(o)}` : "Destinatário não informado"}
                       </small>
                     </td>
-                    {ehAdmin && <td>{o.dono.nome}</td>}
+                    {verDono && <td>{o.dono.nome}</td>}
                     <td>
                       <StatusBadge status={o.status} curto />
                     </td>

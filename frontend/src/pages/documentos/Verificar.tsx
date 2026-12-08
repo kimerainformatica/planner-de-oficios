@@ -76,6 +76,7 @@ export function Verificar() {
               <dt>Assunto</dt><dd>{v.assunto}</dd>
               <dt>Elaborado por</dt><dd>{v.elaborador_nome}</dd>
               {v.validador_nome && (<><dt>De acordo</dt><dd>{v.validador_nome}</dd></>)}
+              {v.aprovador_nome && (<><dt>Aprovação da Direção</dt><dd>{v.aprovador_nome}</dd></>)}
               <dt>Emitido em</dt><dd>{v.emitido_em ? dataHora(v.emitido_em) : "—"}</dd>
               <dt>Assinaturas eletrônicas</dt>
               <dd>{v.assinaturas.length === 0 ? "Nenhuma (assinado à mão, se for o caso)" : v.assinaturas.map((a) => (

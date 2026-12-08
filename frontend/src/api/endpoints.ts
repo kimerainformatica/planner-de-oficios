@@ -1,5 +1,9 @@
 import type {
   AcessoModulo,
+  NivelHierarquia,
+  PessoaHierarquia,
+  Setor,
+  TipoSetor,
   CargoUsuario,
   RegistroConselho,
   Analise,
@@ -210,6 +214,20 @@ export const excluirTipo = (codigo: string) => api<void>(`/tipos/${codigo}`, { m
 /** Setores/destinos já usados com esse destinatário, para sugerir ao digitar. */
 export const sugestoesSetor = (destinatario: Destinatario) =>
   api<string[]>("/oficios/setores", { params: { destinatario_tipo: destinatario } });
+
+// ---------- setores e hierarquia (2.8) ----------
+
+export const listarSetores = () => api<Setor[]>("/setores");
+export const criarSetor = (dados: { nome: string; tipo: TipoSetor; pai_id: number | null; ordem?: number }) =>
+  api<Setor>("/setores", { method: "POST", body: json(dados) });
+/** `pai_id` 0: vira raiz */
+export const alterarSetor = (id: number, dados: Partial<{ nome: string; tipo: TipoSetor; pai_id: number; ordem: number; ativo: boolean }>) =>
+  api<Setor>(`/setores/${id}`, { method: "PATCH", body: json(dados) });
+export const excluirSetor = (id: number) => api<void>(`/setores/${id}`, { method: "DELETE" });
+export const listarPessoasHierarquia = () => api<PessoaHierarquia[]>("/setores/pessoas");
+/** `nivel` null: o do cargo */
+export const definirHierarquia = (usuarioId: number, dados: { setor_id: number | null; nivel: NivelHierarquia | null }) =>
+  api<PessoaHierarquia>(`/setores/pessoas/${usuarioId}`, { method: "PUT", body: json(dados) });
 
 // ---------- usuários ----------
 
@@ -520,7 +538,9 @@ export const listarDocumentos = (params: FiltrosDocumentos & {
 export const quadroDocumentos = (params: FiltrosDocumentos = {}) =>
   api<QuadroDocumentos>("/documentos/quadro", { params });
 export const resumoDocumentos = () => api<{ para_assinar: number; prazos: number }>("/documentos/resumo");
-export const listarAssinantes = () => api<Assinante[]>("/documentos/assinantes");
+/** Quem pode dar o De acordo (quem está acima primeiro) ou, com "aprovador", os diretores que assinam por último. */
+export const listarAssinantes = (papel: "validador" | "aprovador" = "validador") =>
+  api<Assinante[]>("/documentos/assinantes", { params: { papel } });
 export const obterDocumento = (id: number) => api<Documento>(`/documentos/${id}`);
 export const criarDocumento = (tipo: TipoDocumento, extra: { pasta_id?: number; prazo?: string } = {}) =>
   api<Documento>("/documentos", { method: "POST", body: json({ tipo, ...extra }) });
