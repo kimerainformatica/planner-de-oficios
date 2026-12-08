@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity, BellRing, Building2, CalendarCheck, CalendarClock, Columns3, FilePlus2, FileSignature, FileText, FileX2,
   FolderOpen, HardDrive, Home, KeyRound, LayoutDashboard, LayoutTemplate, Library, ListChecks, PlusCircle, Signature,
-  Stamp, Tags, Users, Wrench, type LucideIcon,
+  Network, Stamp, Tags, Users, Wrench, type LucideIcon,
 } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import {
@@ -40,11 +40,11 @@ export const MODULO_MENU: Record<Modulo, { nome: string; curto: string; Icone: L
   },
 };
 
-/** Módulo a que um endereço pertence; null nas páginas compartilhadas (Início, Usuários, Minha conta). */
+/** Módulo a que um endereço pertence; null nas páginas compartilhadas (Início, Usuários, Setores, Minha conta). */
 export function moduloDaRota(pathname: string): Modulo | null {
   if (pathname.startsWith("/documentos")) return "DOCUMENTOS";
   if (pathname.startsWith("/manutencao")) return "MANUTENCAO";
-  if (["/modulos", "/usuarios", "/conta"].includes(pathname)) return null;
+  if (["/modulos", "/usuarios", "/setores", "/conta"].includes(pathname)) return null;
   return "OFICIOS";
 }
 
@@ -53,14 +53,14 @@ export function moduloDaRota(pathname: string): Modulo | null {
  * `ativos`: só os módulos que estão na tela consultam os contadores (o do menu, ou todos na página Início).
  */
 export function useMenu(ativos: Modulo[]): Record<Modulo, GrupoMenu[]> {
-  const { modulos, ehAdmin, ehAdminNo, papelNo } = useAuth();
+  const { modulos, ehAdmin, decideEquipe, ehAdminNo, papelNo } = useAuth();
   const { pathname, search } = useLocation();
   const ver = (m: Modulo) => modulos.includes(m) && ativos.includes(m);
 
   // ----- Ofícios -----
   const usaDocumentos = modulos.includes("DOCUMENTOS");
   const pendentes = useQuery({ queryKey: ["exclusoes-pendentes"], queryFn: exclusoesPendentes, refetchInterval: 60_000,
-    enabled: ver("OFICIOS") && ehAdmin }).data?.total ?? 0;
+    enabled: ver("OFICIOS") && (ehAdmin || decideEquipe) }).data?.total ?? 0;
   // Arquivos que sumiram ou foram alterados (verificação diária): aviso para admin/master
   const problemas = useQuery({ queryKey: ["verificacao"], queryFn: ultimaVerificacao, refetchInterval: 5 * 60_000,
     enabled: ver("OFICIOS") && ehAdmin }).data?.problemas.length ?? 0;
@@ -81,8 +81,8 @@ export function useMenu(ativos: Modulo[]): Record<Modulo, GrupoMenu[]> {
               desc: "Escrever o ofício no modelo da unidade (módulo Documentos)", contador: paraAssinar,
               aviso: "documento(s) aguardando a sua assinatura no módulo Documentos" }]
           : []),
-        { para: "/exclusoes", rotulo: ehAdmin ? "Pedidos de exclusão" : "Meus pedidos de exclusão", Icone: FileX2,
-          ativo: pathname === "/exclusoes", contador: ehAdmin ? pendentes : 0, aviso: "pedido(s) aguardando decisão",
+        { para: "/exclusoes", rotulo: ehAdmin || decideEquipe ? "Pedidos de exclusão" : "Meus pedidos de exclusão", Icone: FileX2,
+          ativo: pathname === "/exclusoes", contador: ehAdmin || decideEquipe ? pendentes : 0, aviso: "pedido(s) aguardando decisão",
           desc: "Ofícios com a exclusão pedida" },
         { para: "/atividades", rotulo: "Atividades", Icone: Activity, ativo: pathname === "/atividades", desc: "Quem fez o quê, e quando" },
       ],
@@ -180,9 +180,9 @@ export function useMenu(ativos: Modulo[]): Record<Modulo, GrupoMenu[]> {
   return { OFICIOS: oficios, DOCUMENTOS: documentos, MANUTENCAO: manutencao };
 }
 
-/** Links do grupo Sistema, os mesmos em todos os módulos: Início, Usuários e Minha conta. */
+/** Links do grupo Sistema, os mesmos em todos os módulos: Início, Usuários, Setores e Minha conta. */
 export function useSistema(): ItemMenu[] {
-  const { ehGestor, modulos } = useAuth();
+  const { ehGestor, ehMaster, modulos } = useAuth();
   const { pathname } = useLocation();
   return [
     ...(modulos.length > 1
@@ -191,6 +191,10 @@ export function useSistema(): ItemMenu[] {
     ...(ehGestor
       ? [{ para: "/usuarios", rotulo: "Usuários", Icone: Users, ativo: pathname === "/usuarios",
           desc: "Cadastrar pessoas e liberar os módulos de cada uma" }]
+      : []),
+    ...(ehMaster
+      ? [{ para: "/setores", rotulo: "Setores e hierarquia", Icone: Network, ativo: pathname === "/setores",
+          desc: "Diretorias, coordenações e setores; o setor e o nível de cada pessoa" }]
       : []),
     { para: "/conta", rotulo: "Minha conta", Icone: KeyRound, ativo: pathname === "/conta", desc: "Senha e registro no conselho" },
   ];

@@ -17,7 +17,7 @@ const ROTULO: Record<StatusSolicitacao, string> = {
 };
 
 export function Exclusoes() {
-  const { ehAdmin } = useAuth();
+  const { ehAdmin, decideEquipe } = useAuth();
   const [aba, setAba] = useState<"PENDENTE" | "TODAS">("PENDENTE");
   const [decidindo, setDecidindo] = useState<{ pedido: SolicitacaoExclusao; acao: "aprovar" | "recusar" } | null>(
     null,
@@ -35,7 +35,9 @@ export function Exclusoes() {
           <p className="texto-suave">
             {ehAdmin
               ? "Clientes não excluem ofícios diretamente: o pedido chega aqui para aprovação."
-              : "Seus pedidos de exclusão e a decisão dos administradores."}
+              : decideEquipe
+                ? "Os pedidos da sua equipe chegam aqui para você aprovar ou recusar; os seus vão para quem está acima de você ou para o administrador."
+                : "Seus pedidos de exclusão e a decisão do administrador ou do coordenador/diretor do seu setor."}
           </p>
         </div>
         <div className="segmentado" role="tablist">
@@ -79,7 +81,7 @@ export function Exclusoes() {
                   {p.resposta && <> · “{p.resposta}”</>}
                 </p>
               )}
-              {ehAdmin && p.status === "PENDENTE" && (
+              {p.pode_decidir && p.status === "PENDENTE" && (
                 <div className="acoes-form">
                   <button className="btn btn-secundario" onClick={() => setDecidindo({ pedido: p, acao: "recusar" })}>
                     <X size={16} /> Recusar

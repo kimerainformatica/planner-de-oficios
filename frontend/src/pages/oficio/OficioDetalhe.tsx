@@ -21,7 +21,7 @@ import { type Correcoes, type ModalAberto, ativo, ehResposta, recebimentoAtual, 
 
 export function OficioDetalhe() {
   const id = Number(useParams().id);
-  const { ehAdmin, modulos } = useAuth();
+  const { ehAdmin, veEquipe, modulos } = useAuth();
   const navegar = useNavigate();
   const [modal, setModal] = useState<ModalAberto>(null);
   const consulta = useQuery({ queryKey: ["oficio", id], queryFn: () => ep.buscarOficio(id) });
@@ -32,10 +32,11 @@ export function OficioDetalhe() {
   if (consulta.isError) return <ErroBox erro={consulta.error} />;
   const o = consulta.data;
 
-  // Quem enxerga o ofício (dono ou admin) pode fazer tudo nele; só CONFIRMADO e RECEBIDO são finais
-  // e a exclusão, para clientes, depende de um admin.
-  const podeEditar = true;
-  const podeEvidencia = true;
+  // O dono e o admin fazem tudo no ofício; quem o vê pela equipe (supervisor, coordenador, diretor) só
+  // acompanha. Só CONFIRMADO e RECEBIDO são finais e a exclusão depende do admin ou do coordenador/diretor.
+  const podeEditar = ehAdmin || o.pode_alterar !== false;
+  const podeEvidencia = podeEditar;
+  const soAcompanha = !podeEditar;
   const pedido = o.exclusao_pendente;
   const reaberto = o.historico.some((h) => h.status_anterior !== null && h.status_novo === "PENDENTE_RESPOSTA");
   const ultimaResposta = [...o.historico].reverse().find((h) => ativo(h) && ehResposta(h));
@@ -69,17 +70,17 @@ export function OficioDetalhe() {
         </div>
         <div className="grupo acoes-topo">
           {o.documento_id && <BotaoDocumentoGerado oficioId={o.id} documentoId={o.documento_id} />}
-          {o.status === "PENDENTE_RESPOSTA" && (
+          {podeEditar && o.status === "PENDENTE_RESPOSTA" && (
             <button className="btn btn-primario" onClick={() => setModal("resposta")}>
               <IconeResposta /> Registrar resposta
             </button>
           )}
-          {o.status === "PENDENTE_RECEBIMENTO" && (
+          {podeEditar && o.status === "PENDENTE_RECEBIMENTO" && (
             <button className="btn btn-primario" onClick={() => setModal("recebimento")}>
               <IconeRecebimento /> Confirmar recebimento
             </button>
           )}
-          {o.status === "NAO_CONFIRMADO" && (
+          {podeEditar && o.status === "NAO_CONFIRMADO" && (
             <button className="btn btn-primario" onClick={() => setModal("reabrir")}>
               <IconeRestaurar /> Reabrir
             </button>
@@ -94,7 +95,7 @@ export function OficioDetalhe() {
               <IconeLixo tamanho={18} /> Excluir
             </button>
           ) : (
-            !pedido && (
+            podeEditar && !pedido && (
               <button className="btn btn-perigo-suave" onClick={() => setModal("pedir-exclusao")}>
                 <IconeLixo tamanho={18} /> Solicitar exclusão
               </button>
@@ -104,8 +105,15 @@ export function OficioDetalhe() {
       </header>
 
       {pedido && (
-        <AvisoExclusao oficioId={o.id} pedido={pedido} ehAdmin={ehAdmin} podeCancelar={!ehAdmin}
-          aoDecidir={(acao) => setModal(acao)} />
+        <AvisoExclusao oficioId={o.id} pedido={pedido} ehAdmin={ehAdmin || pedido.pode_decidir}
+          podeCancelar={!ehAdmin && podeEditar} aoDecidir={(acao) => setModal(acao)} />
+      )}
+
+      {soAcompanha && (
+        <p className="aviso-info" role="note">
+          Você acompanha este ofício pela sua equipe (cadastrado por {o.dono.nome}): só quem cadastrou ou o
+          administrador registra respostas, anexa documentos e altera os dados.
+        </p>
       )}
 
       {pendente && prazos.data && (
@@ -121,7 +129,8 @@ export function OficioDetalhe() {
             <Dado rotulo="Tipo" valor={tipos.rotulo(o.tipo)} />
             {destinatarioTexto(o) && <Dado rotulo="Destinatário" valor={destinatarioTexto(o)} />}
             {o.protocolo && <Dado rotulo="Protocolo" valor={o.protocolo} />}
-            {ehAdmin && <Dado rotulo="Cliente" valor={o.dono.nome} />}
+            {ehAdmin ? <Dado rotulo="Cliente" valor={o.dono.nome} />
+              : veEquipe && <Dado rotulo="Cadastrado por" valor={o.dono.nome} />}
             {o.chamado && (
               <Dado rotulo="Chamado (Manutenções Integradas)"
                 valor={modulos.includes("MANUTENCAO")

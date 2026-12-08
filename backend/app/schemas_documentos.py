@@ -10,6 +10,7 @@ from app.models import (
     EstruturaDocumento,
     EtapaDocumento,
     FormaAssinatura,
+    NivelHierarquia,
     PapelAssinatura,
     StatusDocumento,
 )
@@ -17,12 +18,15 @@ from app.schemas import Esquema
 
 
 class Assinante(Esquema):
-    """Quem pode dar o "De acordo" (usuários ativos do módulo Documentos)."""
+    """Quem pode dar o "De acordo" (usuários ativos do módulo Documentos) ou assinar pela Direção."""
 
     id: int
     nome: str
     cargo: str | None = None
     matricula: str | None = None
+    nivel: NivelHierarquia | None = None
+    acima: bool = False  # está acima de quem pergunta no setor dele (o De acordo que a hierarquia aceita)
+    sugerido: bool = False  # o chefe imediato
 
 
 class AssinaturaOut(Esquema):
@@ -47,6 +51,7 @@ class DocumentoResumo(Esquema):
     destino: str | None  # destinatário (modelos externos) ou o "Para" (internos)
     elaborador_nome: str
     validador_nome: str | None
+    aprovador_nome: str | None = None
     data_documento: date | None
     atualizado_em: datetime
     forma_assinatura: FormaAssinatura
@@ -145,6 +150,10 @@ class DocumentoOut(Esquema):
     validador_nome: str | None
     validador_cargo: str | None
     validador_ident: str | None
+    aprovador_id: int | None = None  # ofício externo: o diretor que assina por último
+    aprovador_nome: str | None = None
+    aprovador_cargo: str | None = None
+    aprovador_ident: str | None = None
     codigo: str | None
     hash_conteudo: str | None
     forma_assinatura: FormaAssinatura
@@ -178,6 +187,10 @@ class DocumentoOut(Esquema):
     pode_enviar_assinado: bool = False  # GOV.BR: pode enviar o PDF assinado
     tem_assinado: bool = False  # GOV.BR: já há um PDF assinado guardado
     pendencias: list[str] = []  # o que falta para emitir (rascunho)
+    # O que a hierarquia pede (só para quem edita o rascunho)
+    de_acordo_obrigatorio: bool = False  # há alguém acima de quem elaborou: o De acordo dele é obrigatório
+    diretor_obrigatorio: bool = False  # ofício externo: um diretor assina por último
+    chefe_sugerido_id: int | None = None  # o chefe imediato
 
 
 class DocumentoCriar(Esquema):
@@ -210,6 +223,9 @@ class DocumentoAtualizar(Esquema):
     validador_nome: str | None = Field(default=None, max_length=120)
     validador_cargo: str | None = Field(default=None, max_length=120)
     validador_ident: str | None = Field(default=None, max_length=30)
+    aprovador_id: int | None = Field(default=None, description="Ofício externo: o diretor que assina por último")
+    aprovador_cargo: str | None = Field(default=None, max_length=120)
+    aprovador_ident: str | None = Field(default=None, max_length=30)
     controle: Controle | None = Field(default=None, description="Documento controlado (o histórico não muda por aqui)")
 
 
@@ -354,6 +370,7 @@ class Verificacao(Esquema):
     assunto: str
     elaborador_nome: str
     validador_nome: str | None
+    aprovador_nome: str | None = None
     emitido_em: datetime | None
     forma_assinatura: FormaAssinatura
     assinaturas: list[AssinaturaOut]

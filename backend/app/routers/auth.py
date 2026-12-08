@@ -10,7 +10,7 @@ from app.deps import DbDep, SettingsDep, UsuarioDep
 from app.models import Usuario
 from app.schemas import PrimeiroAcesso, RegistroConselho, Token, TrocaSenha, UsuarioOut
 from app.seguranca import criar_token, gerar_hash_senha, verificar_senha
-from app.services import cargos, limite_login, visao_clinica
+from app.services import cargos, hierarquia, limite_login, visao_clinica
 from app.services.auditoria import Acao, campos_legiveis, registrar
 
 log = logging.getLogger("planner.login")
@@ -31,6 +31,7 @@ def login(
                         settings.login_bloqueio_minutos, settings.login_max_tentativas, ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Login ou senha incorretos")
     limite_login.registrar_sucesso(form.username, ip)
+    hierarquia.preparar(db, usuario)  # o "ve_equipe" já sai certo no login
     return Token(
         access_token=criar_token(usuario.id, usuario.perfil.value, usuario.sessao_versao, settings),
         usuario=UsuarioOut.model_validate(usuario),

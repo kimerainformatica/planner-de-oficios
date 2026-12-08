@@ -9,6 +9,7 @@ from app.schemas import Analise, ConsultaExportacao, FiltrosConsulta, Prazos, Re
 from app.services import exportacao
 from app.services import tipos
 from app.services.analise import ROTULO_ALERTA, ROTULO_DESTINATARIO, ROTULO_STATUS, analisar, carregar_linhas
+from app.services import hierarquia
 from app.services.oficios import Limites, escopo
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"], dependencies=ACESSO_OFICIOS)
@@ -116,7 +117,7 @@ def exportar(
     linhas = carregar_linhas(db, usuario, f, calendario, hoje, settings)
     dados = analisar(linhas, usuario, f, hoje, settings, tipos.listar(db))
     filtros = _descrever_filtros(f, db)
-    admin = usuario.eh_admin_no(Modulo.OFICIOS)
+    admin = usuario.eh_admin_no(Modulo.OFICIOS) or hierarquia.ve_equipe(usuario)  # mostra de quem é cada ofício
     gerar = exportacao.gerar_excel if formato == "xlsx" else exportacao.gerar_pdf
     conteudo = gerar(dados, linhas, filtros, admin)
     # octet-stream + nosniff: o Edge intercepta PDFs pedidos via fetch (ver routers/anexos.py)

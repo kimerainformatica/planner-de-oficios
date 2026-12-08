@@ -16,6 +16,7 @@ from app.models import (
     Usuario,
 )
 from app.schemas import FiltrosConsulta, HistoricoOut, OficioDetalhe, OficioOut
+from app.services import hierarquia
 from app.services.exclusoes import montar_solicitacao
 from app.services.prazos import Calendario, classificar
 from app.services.tipos import exige_recebimento
@@ -38,12 +39,22 @@ TRANSICOES: dict[StatusOficio, set[StatusOficio]] = {
 
 
 def escopo(usuario: Usuario) -> ColumnElement[bool]:
-    """Admin e master veem todos os ofícios; cliente vê só os seus."""
-    return true() if usuario.eh_admin_no(Modulo.OFICIOS) else Oficio.dono_id == usuario.id
+    """O que a pessoa vê: admin e master, todos os ofícios; do supervisor para cima, os seus e os de quem está no setor
+    dele e nos de baixo (services/hierarquia.py); a equipe, só os seus."""
+    if usuario.eh_admin_no(Modulo.OFICIOS):
+        return true()
+    return or_(Oficio.dono_id == usuario.id, hierarquia.da_equipe(Oficio.dono_id, usuario))
 
 
-def buscar_oficio(db: Session, oficio_id: int, usuario: Usuario, detalhe: bool = False) -> Oficio:
-    """Ofício de outro cliente responde 404, para não revelar que existe."""
+def pode_alterar(oficio: Oficio, usuario: Usuario) -> bool:
+    """Ver não é alterar: dados, respostas, anexos e pedido de exclusão continuam com o dono (ou o admin)."""
+    return oficio.dono_id == usuario.id or usuario.eh_admin_no(Modulo.OFICIOS)
+
+
+def buscar_oficio(db: Session, oficio_id: int, usuario: Usuario, detalhe: bool = False,
+                  alterar: bool = False) -> Oficio:
+    """Ofício que a pessoa não vê responde 404, para não revelar que existe. Com `alterar`, o que ela só vê (o da
+    equipe) responde 403."""
     opcoes = [selectinload(Oficio.anexos), selectinload(Oficio.dono)]
     if detalhe:
         historico = selectinload(Oficio.historico)
@@ -56,6 +67,9 @@ def buscar_oficio(db: Session, oficio_id: int, usuario: Usuario, detalhe: bool =
     oficio = db.scalar(select(Oficio).where(Oficio.id == oficio_id, escopo(usuario)).options(*opcoes))
     if oficio is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ofício não encontrado")
+    if alterar and not pode_alterar(oficio, usuario):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Você acompanha este ofício pela sua equipe: só quem cadastrou (ou o administrador) altera")
     return oficio
 
 
@@ -124,7 +138,8 @@ class Limites:
 
 
 def montar_oficio(
-    oficio: Oficio, calendario: Calendario, hoje: date, settings: Settings, detalhe: bool = False
+    oficio: Oficio, calendario: Calendario, hoje: date, settings: Settings, detalhe: bool = False,
+    usuario: Usuario | None = None,
 ) -> OficioOut:
     dias, nivel = classificar(
         oficio.status,
@@ -145,6 +160,8 @@ def montar_oficio(
         if respondido else None,
         "dias_entrega": calendario.dias_decorridos(oficio.data_resposta, oficio.data_recebimento)
         if recebido else None,
+        # quem só acompanha (o ofício é de alguém da equipe) vê sem os botões de alterar
+        "pode_alterar": usuario is None or pode_alterar(oficio, usuario),
     }
     if not detalhe:
         return OficioOut.model_validate(dados)
@@ -156,7 +173,10 @@ def montar_oficio(
         for h in oficio.historico
     ]  # a evidência de cada resposta vem junto (relationship HistoricoStatus.evidencia)
     if oficio.exclusao_pendente is not None:
-        dados["exclusao_pendente"] = montar_solicitacao(oficio.exclusao_pendente)
+        pedido = oficio.exclusao_pendente
+        decide = usuario is not None and (usuario.eh_admin_no(Modulo.OFICIOS)
+                                          or hierarquia.decide_exclusao_de(usuario, pedido.solicitante))
+        dados["exclusao_pendente"] = montar_solicitacao(pedido).model_copy(update={"pode_decidir": decide})
     if oficio.documento_gerado is not None:
         dados["documento_id"] = oficio.documento_gerado.id
     return OficioDetalhe.model_validate(dados)

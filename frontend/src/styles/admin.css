@@ -61,6 +61,15 @@
 .aviso-exclusao p {
   margin-top: 2px;
 }
+/* 2.8: quem vê o ofício pela equipe só acompanha */
+.aviso-info {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--raio);
+  background: var(--primaria-suave);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+}
 .pedidos {
   list-style: none;
   margin: 0;
@@ -307,4 +316,17 @@
 .verificacao-problemas .arquivo-nome {
   flex: 0 1 auto;
   max-width: 420px;
+}
+
+/* 2.8: o que cada nível faz (tela Setores e hierarquia) */
+.regras-niveis {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tabela-pessoas-hierarquia select {
+  min-width: 180px;
+  max-width: 100%;
 }

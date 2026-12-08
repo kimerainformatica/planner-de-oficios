@@ -30,7 +30,8 @@ def test_cliente_pede_exclusao_e_admin_recusa(api, admin, ana, bruno):
     assert detalhe["exclusao_pendente"]["motivo"] == "Cadastrado em duplicidade"
     assert detalhe["exclusao_pendente"]["solicitante_nome"] == "Ana"
     assert api.get("/api/exclusoes/pendentes", headers=admin).json() == {"total": 1}
-    assert api.get("/api/exclusoes/pendentes", headers=ana).status_code == 403
+    # 2.8: o contador é de quem decide (admin, coordenador ou diretor da equipe); para os outros, zero
+    assert api.get("/api/exclusoes/pendentes", headers=ana).json() == {"total": 0}
 
     pedido = api.get("/api/exclusoes", params={"status": "PENDENTE"}, headers=admin).json()[0]
     assert api.post(f"/api/exclusoes/{pedido['id']}/recusar", json={}, headers=admin).status_code == 422

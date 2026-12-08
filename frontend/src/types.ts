@@ -65,7 +65,43 @@ export interface Usuario {
   conselho_pendente: boolean;
   /** Senha provisória: troca obrigatória no próximo acesso */
   trocar_senha: boolean;
+  /** Hierarquia (2.8): o setor da pessoa e o nível dela (o gravado ou o do cargo) */
+  setor_id: number | null;
+  setor_nome: string | null;
+  nivel: NivelHierarquia | null;
+  /** Só no /me: a pessoa vê o trabalho da equipe (supervisor para cima, com setor) */
+  ve_equipe: boolean;
   modulos: AcessoModulo[];
+}
+
+/** Nível na hierarquia da unidade (2.8) */
+export type NivelHierarquia = "AUXILIAR" | "SUPERVISOR" | "COORDENADOR" | "DIRETOR";
+export type TipoSetor = "DIRETORIA" | "COORDENACAO" | "SETOR";
+
+export interface Setor {
+  id: number;
+  nome: string;
+  tipo: TipoSetor;
+  pai_id: number | null;
+  ordem: number;
+  ativo: boolean;
+  /** "Diretoria Administrativa › Coordenação de RH › Departamento Pessoal" */
+  caminho: string;
+  pessoas: number;
+}
+
+export interface PessoaHierarquia {
+  id: number;
+  nome: string;
+  login: string;
+  ativo: boolean;
+  cargo_rotulo: string | null;
+  setor_id: number | null;
+  setor_caminho: string | null;
+  /** O gravado (null: vale o do cargo) */
+  nivel: NivelHierarquia | null;
+  nivel_do_cargo: NivelHierarquia;
+  nivel_efetivo: NivelHierarquia;
 }
 
 export type ModuloVisaoClinica = "clinica" | "faturamento" | "auditorias";
@@ -400,6 +436,8 @@ export interface Oficio {
   dias_entrega: number | null; // da resposta até a entrega (só recebidos)
   nivel_alerta: NivelAlerta | null;
   anexos: Anexo[];
+  /** false: a pessoa acompanha o ofício pela equipe (é de alguém do setor dela) e não altera */
+  pode_alterar: boolean;
 }
 
 export interface SolicitacaoExclusao {
@@ -413,6 +451,8 @@ export interface SolicitacaoExclusao {
   decidido_em: string | null;
   solicitante_nome: string | null;
   decidido_por_nome: string | null;
+  /** Quem pergunta pode aprovar ou recusar (admin, ou coordenador/diretor acima de quem pediu) */
+  pode_decidir: boolean;
 }
 
 export interface OficioDetalhe extends Oficio {
@@ -693,7 +733,7 @@ export type AlertaPrazo = "EM_DIA" | "ATENCAO" | "ATRASADO";
 /** EXTERNO: destinatário por extenso (ofício) · INTERNO: De e Para (memorando) · SIMPLES: só o título (declaração…)
  * · CONTROLADO: documento da Qualidade (POP, protocolo…) com capa, sumário, histórico e cabeçalho de controle */
 export type EstruturaDocumento = "EXTERNO" | "INTERNO" | "SIMPLES" | "CONTROLADO";
-export type PapelAssinatura = "ELABORADOR" | "VALIDADOR";
+export type PapelAssinatura = "ELABORADOR" | "VALIDADOR" | "APROVADOR";
 /** APP: senha no app; GOVBR: no portal, com o PDF assinado enviado de volta. O modelo sugere, o documento escolhe. */
 export type FormaAssinatura = "APP" | "GOVBR";
 
@@ -917,6 +957,11 @@ export interface Assinante {
   nome: string;
   cargo: string | null;
   matricula: string | null;
+  nivel: NivelHierarquia | null;
+  /** Está acima de quem pergunta no setor dele (o De acordo que a hierarquia aceita) */
+  acima: boolean;
+  /** O chefe imediato */
+  sugerido: boolean;
 }
 
 export interface AssinaturaDocumento {
@@ -941,6 +986,7 @@ export interface DocumentoResumo extends OrganizacaoDocumento {
   destino: string | null;
   elaborador_nome: string;
   validador_nome: string | null;
+  aprovador_nome: string | null;
   data_documento: string | null;
   atualizado_em: string;
   forma_assinatura: FormaAssinatura;
@@ -979,6 +1025,10 @@ export interface CamposDocumento {
   validador_nome: string | null;
   validador_cargo: string | null;
   validador_ident: string | null;
+  /** Ofício externo: o diretor que assina por último (Aprovação da Direção) */
+  aprovador_id: number | null;
+  aprovador_cargo: string | null;
+  aprovador_ident: string | null;
   /** App (senha) ou GOV.BR: o modelo sugere, cada documento escolhe até a emissão */
   forma_assinatura: FormaAssinatura;
   /** Só o documento controlado (POP, protocolo…) */
@@ -1036,6 +1086,11 @@ export interface Documento extends CamposDocumento, OrganizacaoDocumento {
   pode_enviar_assinado: boolean;
   tem_assinado: boolean;
   pendencias: string[];
+  aprovador_nome: string | null;
+  /** O que a hierarquia pede (só para quem edita o rascunho) */
+  de_acordo_obrigatorio: boolean;
+  diretor_obrigatorio: boolean;
+  chefe_sugerido_id: number | null;
   concluido_por_nome: string | null;
   /** Pasta e prazo (quem elaborou ou o administrador) */
   pode_organizar: boolean;
@@ -1063,6 +1118,7 @@ export interface VerificacaoDocumento {
   assunto: string;
   elaborador_nome: string;
   validador_nome: string | null;
+  aprovador_nome: string | null;
   emitido_em: string | null;
   forma_assinatura: FormaAssinatura;
   assinaturas: AssinaturaDocumento[];

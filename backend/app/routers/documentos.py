@@ -59,7 +59,7 @@ from app.schemas_documentos import (
     Verificacao,
 )
 from app.seguranca import verificar_senha
-from app.services import acervo
+from app.services import acervo, hierarquia
 from app.services import documentos as regras
 from app.services import limite_login
 from app.services import modelos_documento as modelos
@@ -76,7 +76,9 @@ publico = APIRouter(prefix="/api/publico", tags=["Documentos"])
 LIMITE_TIMBRADO_MB = 5
 TEXTOS_OPCIONAIS = {"dest_tratamento", "dest_nome", "dest_cargo", "dest_endereco", "de", "para", "oficio_tipo",
                     "destinatario_setor", "elaborador_cargo", "elaborador_ident", "validador_nome", "validador_cargo",
-                    "validador_ident"}
+                    "validador_ident", "aprovador_nome", "aprovador_cargo", "aprovador_ident"}
+COMO = {PapelAssinatura.ELABORADOR: "como quem elaborou", PapelAssinatura.VALIDADOR: "com o De acordo",
+        PapelAssinatura.APROVADOR: "como diretor (Aprovação da Direção)"}
 
 
 def _ref(doc: Documento) -> str:
@@ -117,6 +119,10 @@ def _saida(doc: Documento, usuario: Usuario, hoje: date, settings: Settings) -> 
         dados["acervo_origem_ocr"] = origem.ocr or (Path(origem.nome_original or "").suffix.lower() == ".pdf"
                                                     and not origem.pesquisavel)
     dados["pendencias"] = regras.pendencias_para_emitir(doc) if doc.status == StatusDocumento.RASCUNHO else []
+    if dados["pode_editar"]:  # o que a hierarquia pede, para o editor mostrar os campos certos
+        exige = regras.exigencias(doc)
+        dados["de_acordo_obrigatorio"], dados["diretor_obrigatorio"] = exige.de_acordo, exige.diretor
+        dados["chefe_sugerido_id"] = exige.superiores[0].id if exige.superiores else None
     return DocumentoOut.model_validate(dados)
 
 
@@ -131,9 +137,10 @@ def _resumo(doc: Documento, usuario: Usuario, hoje: date, settings: Settings) ->
     return DocumentoResumo(
         id=doc.id, tipo=doc.tipo, status=doc.status, titulo=doc.titulo, numero_formatado=doc.numero_formatado,
         assunto=doc.assunto, destino=_destino(doc),
-        elaborador_nome=doc.elaborador_nome, validador_nome=doc.validador_nome, data_documento=doc.data_documento,
+        elaborador_nome=doc.elaborador_nome, validador_nome=doc.validador_nome, aprovador_nome=doc.aprovador_nome,
+        data_documento=doc.data_documento,
         atualizado_em=doc.atualizado_em, forma_assinatura=doc.forma_assinatura, assinaturas=len(doc.assinaturas),
-        assinaturas_previstas=2 if doc.validador_nome else 1,
+        assinaturas_previstas=len(regras.papeis_previstos(doc)),
         minha_assinatura_pendente=doc.concluido_em is None and regras.papel_para_assinar(doc, usuario) is not None,
         pasta_id=doc.pasta_id, prazo=doc.prazo, concluido_em=doc.concluido_em, **_organizacao(doc, hoje, settings),
     )
@@ -152,6 +159,10 @@ def _aguardando(usuario: Usuario):
             and_(Documento.autor_id == usuario.id, _sem_assinatura(PapelAssinatura.ELABORADOR)),
             and_(Documento.validador_id == usuario.id, Documento.validador_nome.is_not(None),
                  _sem_assinatura(PapelAssinatura.VALIDADOR)),
+            # o diretor assina por último: entra na fila dele quando os outros já assinaram
+            and_(Documento.aprovador_id == usuario.id, Documento.aprovador_nome.is_not(None),
+                 _sem_assinatura(PapelAssinatura.APROVADOR), not_(_sem_assinatura(PapelAssinatura.ELABORADOR)),
+                 or_(Documento.validador_nome.is_(None), not_(_sem_assinatura(PapelAssinatura.VALIDADOR)))),
         ),
     )
 
@@ -159,7 +170,8 @@ def _aguardando(usuario: Usuario):
 def _pendente():
     """Falta assinatura eletrônica prevista (de quem elaborou ou do De acordo)."""
     return or_(_sem_assinatura(PapelAssinatura.ELABORADOR),
-               and_(Documento.validador_nome.is_not(None), _sem_assinatura(PapelAssinatura.VALIDADOR)))
+               and_(Documento.validador_nome.is_not(None), _sem_assinatura(PapelAssinatura.VALIDADOR)),
+               and_(Documento.aprovador_nome.is_not(None), _sem_assinatura(PapelAssinatura.APROVADOR)))
 
 
 def _na_etapa(etapa: EtapaDocumento):
@@ -262,6 +274,16 @@ def _validador(db: Session, usuario_id: int, autor: Usuario) -> Usuario:
     return pessoa
 
 
+def _aprovador(db: Session, usuario_id: int, doc: Documento, autor: Usuario) -> Usuario:
+    """O diretor que assina por último: só no ofício externo e só um diretor que pode assinar pelo autor."""
+    if regras.estrutura_de(doc) != EstruturaDocumento.EXTERNO:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A assinatura da Direção é só do ofício externo")
+    pessoa = db.get(Usuario, usuario_id)
+    if pessoa is None or pessoa.id not in {p.id for p in hierarquia.diretores_para(db, autor)}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Escolha um diretor ativo do módulo Documentos acima de você")
+    return pessoa
+
+
 def _nome_arquivo(doc: Documento) -> str:
     base = unicodedata.normalize("NFKD", doc.titulo).encode("ascii", "ignore").decode()
     base = re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
@@ -310,17 +332,30 @@ def quadro(db: DbDep, usuario: UsuarioDep, hoje: HojeDep, settings: SettingsDep,
 
 @router.get("/resumo", summary="Contadores do menu: aguardando a assinatura do usuário e prazos em alerta")
 def resumo(db: DbDep, usuario: UsuarioDep, hoje: HojeDep, settings: SettingsDep):
-    meus = or_(Documento.autor_id == usuario.id, Documento.validador_id == usuario.id)
+    meus = or_(Documento.autor_id == usuario.id, Documento.validador_id == usuario.id,
+               Documento.aprovador_id == usuario.id)
     alerta = _com_prazo("alerta", hoje, settings.documentos_dias_atencao)
     return {"para_assinar": db.scalar(select(func.count()).select_from(Documento).where(_aguardando(usuario))),
             "prazos": db.scalar(select(func.count()).select_from(Documento).where(meus, alerta))}
 
 
-@router.get("/assinantes", response_model=list[Assinante], summary="Usuários que podem dar o De acordo")
-def assinantes(db: DbDep, usuario: UsuarioDep):
-    pessoas = db.scalars(select(Usuario).where(Usuario.ativo.is_(True)).order_by(Usuario.nome)).unique().all()
-    return [Assinante(id=p.id, nome=p.nome, cargo=p.cargo_rotulo, matricula=p.matricula)  # o cargo pelo nome
-            for p in pessoas if p.tem_acesso(Modulo.DOCUMENTOS) and p.id != usuario.id]
+@router.get("/assinantes", response_model=list[Assinante],
+            summary="Quem pode dar o De acordo (quem está acima de você primeiro) ou, com papel=aprovador, os diretores")
+def assinantes(db: DbDep, usuario: UsuarioDep,
+               papel: Annotated[str, Query(pattern="^(validador|aprovador)$")] = "validador"):
+    arvore = hierarquia.carregar_arvore(db)
+    if papel == "aprovador":
+        return [_assinante(p, acima=True) for p in hierarquia.diretores_para(db, usuario, arvore)]
+    acima = hierarquia.superiores(db, usuario, arvore)
+    ids = {p.id for p in acima}
+    outros = [p for p in db.scalars(select(Usuario).where(Usuario.ativo.is_(True)).order_by(Usuario.nome)).unique()
+              if p.tem_acesso(Modulo.DOCUMENTOS) and p.id != usuario.id and p.id not in ids]
+    return [_assinante(p, acima=True, sugerido=i == 0) for i, p in enumerate(acima)] + [_assinante(p) for p in outros]
+
+
+def _assinante(p: Usuario, acima: bool = False, sugerido: bool = False) -> Assinante:
+    return Assinante(id=p.id, nome=p.nome, cargo=p.cargo_rotulo, matricula=p.matricula,  # o cargo pelo nome
+                     nivel=hierarquia.nivel_de(p), acima=acima, sugerido=sugerido)
 
 
 @router.get("/timbrado", response_model=TimbradoOut, summary="Situação do timbrado (cabeçalho e marca-d'água)")
@@ -465,6 +500,17 @@ def atualizar(documento_id: int, dados: DocumentoAtualizar, db: DbDep, usuario: 
             valores.setdefault("validador_nome", pessoa.nome)
             valores.setdefault("validador_cargo", pessoa.cargo_rotulo)
             valores.setdefault("validador_ident", pessoa.matricula)
+    if "aprovador_id" in valores:
+        escolhido = valores.pop("aprovador_id")
+        if escolhido is None:
+            doc.aprovador_id = None
+            valores.setdefault("aprovador_nome", None)
+        elif escolhido != doc.aprovador_id:
+            pessoa = _aprovador(db, escolhido, doc, usuario)
+            doc.aprovador_id = pessoa.id
+            valores.setdefault("aprovador_nome", pessoa.nome)
+            valores.setdefault("aprovador_cargo", pessoa.cargo_rotulo)
+            valores.setdefault("aprovador_ident", pessoa.matricula)
     if valores.get("registrar_no_planner") is None:
         valores.pop("registrar_no_planner", None)
     elif valores["registrar_no_planner"] and doc.tipo != TIPO_OFICIO:
@@ -482,6 +528,10 @@ def atualizar(documento_id: int, dados: DocumentoAtualizar, db: DbDep, usuario: 
         setattr(doc, campo, valor)
     if not doc.validador_nome:  # sem De acordo
         doc.validador_id = doc.validador_cargo = doc.validador_ident = doc.validador_nome = None
+    if not doc.aprovador_nome or doc.aprovador_id is None:  # sem o diretor (ele é sempre um usuário)
+        doc.aprovador_id = doc.aprovador_cargo = doc.aprovador_ident = doc.aprovador_nome = None
+    if doc.aprovador_id is not None and doc.aprovador_id in (doc.validador_id, doc.autor_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "O diretor que assina por último precisa ser outra pessoa")
     if doc.destinatario_tipo is None:
         doc.destinatario_setor = None
     db.commit()
@@ -534,6 +584,9 @@ def duplicar(documento_id: int, db: DbDep, usuario: UsuarioDep, hoje: HojeDep, s
     if origem.validador_nome and origem.validador_id != usuario.id:
         copia.validador_id, copia.validador_nome = origem.validador_id, origem.validador_nome
         copia.validador_cargo, copia.validador_ident = origem.validador_cargo, origem.validador_ident
+    if origem.aprovador_nome and usuario.id not in (origem.aprovador_id, copia.validador_id):
+        copia.aprovador_id, copia.aprovador_nome = origem.aprovador_id, origem.aprovador_nome
+        copia.aprovador_cargo, copia.aprovador_ident = origem.aprovador_cargo, origem.aprovador_ident
     if origem.controle is not None:
         copia.controle = _versao_nova(origem, hoje)
     db.add(copia)
@@ -614,6 +667,11 @@ def assinar(documento_id: int, dados: Assinar, request: Request, db: DbDep, usua
     if doc.forma_assinatura == FormaAssinatura.GOVBR:
         raise HTTPException(status.HTTP_409_CONFLICT, "Este documento é assinado pelo GOV.BR: envie o PDF assinado")
     if papel is None:
+        feitos = {a.papel for a in doc.assinaturas}
+        if (doc.aprovador_id == usuario.id and PapelAssinatura.APROVADOR not in feitos
+                and doc.status == StatusDocumento.EMITIDO):
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "A Direção assina por último: aguarde quem elaborou e o De acordo")
         raise HTTPException(status.HTTP_409_CONFLICT, "Não há assinatura sua pendente neste documento")
     ip = request.client.host if request.client else "?"
     limite_login.verificar(usuario.login, ip)  # as mesmas regras de bloqueio do login
@@ -621,15 +679,12 @@ def assinar(documento_id: int, dados: Assinar, request: Request, db: DbDep, usua
         limite_login.registrar_erro(usuario.login, ip, settings)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Senha incorreta")
     limite_login.registrar_sucesso(usuario.login, ip)
-    elaborador = papel == PapelAssinatura.ELABORADOR
+    _, nome, cargo = regras.assinante(doc, papel)
     doc.assinaturas.append(AssinaturaDocumento(
-        papel=papel, usuario_id=usuario.id, assinado_em=regras.instante(agora), ip=ip[:45],
-        nome=doc.elaborador_nome if elaborador else doc.validador_nome,
-        cargo=doc.elaborador_cargo if elaborador else doc.validador_cargo,
+        papel=papel, usuario_id=usuario.id, assinado_em=regras.instante(agora), ip=ip[:45], nome=nome, cargo=cargo,
     ))
-    como = "como quem elaborou" if elaborador else "com o De acordo"
-    registrar(db, usuario, Acao.DOCUMENTO_ASSINADO, f"Assinou eletronicamente o {doc.titulo} {como}", doc.oficio,
-              ref=_ref(doc))
+    registrar(db, usuario, Acao.DOCUMENTO_ASSINADO, f"Assinou eletronicamente o {doc.titulo} {COMO[papel]}",
+              doc.oficio, ref=_ref(doc))
     db.commit()
     return _saida(regras.buscar(db, doc.id, usuario), usuario, hoje, settings)
 
@@ -673,25 +728,28 @@ def enviar_assinado(documento_id: int, db: DbDep, usuario: UsuarioDep, settings:
         if papel is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"A assinatura é de {lida.nome}, que não é quem elaborou nem quem dá o De acordo. Se for a mesma pessoa, "
-                "peça ao administrador para informar o CPF ou o nome completo no cadastro de usuários.")
+                f"A assinatura é de {lida.nome}, que não assina este documento (quem elaborou, o De acordo ou a "
+                "Direção). Se for a mesma pessoa, peça ao administrador para informar o CPF ou o nome completo no "
+                "cadastro de usuários.")
         if papel not in pendentes:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{lida.nome} já assinou este documento")
+        if papel == PapelAssinatura.APROVADOR and any(p != PapelAssinatura.APROVADOR for p in pendentes):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                f"{lida.nome} assina pela Direção, que assina por último: falta quem elaborou ou o "
+                                "De acordo assinar antes")
         pendentes.remove(papel)
-        elaborador = papel == PapelAssinatura.ELABORADOR
+        usuario_id, nome, cargo = regras.assinante(doc, papel)
         # a hora é a informada na assinatura, se for possível (o relógio é o do portal); senão, a do recebimento
         plausivel = lida.momento is not None and doc.emitido_em <= lida.momento <= momento_agora
         doc.assinaturas.append(AssinaturaDocumento(
-            papel=papel, usuario_id=doc.autor_id if elaborador else doc.validador_id,
-            nome=doc.elaborador_nome if elaborador else doc.validador_nome,
-            cargo=doc.elaborador_cargo if elaborador else doc.validador_cargo,
+            papel=papel, usuario_id=usuario_id, nome=nome, cargo=cargo,
             assinado_em=lida.momento if plausivel else momento_agora, forma=FormaAssinatura.GOVBR,
             cert_nome=lida.nome, cert_cpf=mascarar_cpf(lida.cpf), cert_emissor=lida.emissor, cert_serie=lida.serie,
             impressao=lida.impressao,
         ))
-        como = "como quem elaborou" if elaborador else "com o De acordo"
         registrar(db, usuario, Acao.DOCUMENTO_ASSINADO,
-                  f"Enviou o {doc.titulo} assinado pelo GOV.BR por {lida.nome} {como}"[:500], doc.oficio, ref=_ref(doc),
+                  f"Enviou o {doc.titulo} assinado pelo GOV.BR por {lida.nome} {COMO[papel]}"[:500], doc.oficio,
+                  ref=_ref(doc),
                   detalhes={"certificado": lida.serie, "emissor": lida.emissor})
     guardado, resumo_sha = regras.guardar_pdf(novo, doc.ano, settings)
     doc.arquivo_assinado, doc.arquivo_assinado_hash = guardado, resumo_sha
@@ -791,6 +849,7 @@ def verificar(codigo: str, db: DbDep, settings: SettingsDep):
     return Verificacao(
         codigo=doc.codigo, tipo=doc.tipo, titulo=doc.titulo, status=doc.status, data_documento=doc.data_documento,
         assunto=doc.assunto, elaborador_nome=doc.elaborador_nome, validador_nome=doc.validador_nome,
+        aprovador_nome=doc.aprovador_nome,
         emitido_em=doc.emitido_em, forma_assinatura=doc.forma_assinatura,
         assinaturas=[AssinaturaOut.model_validate(a) for a in doc.assinaturas],
         integro=regras.calcular_hash(doc) == doc.hash_conteudo and regras.arquivos_integros(doc, settings),

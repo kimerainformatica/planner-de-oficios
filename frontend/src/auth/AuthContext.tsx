@@ -13,6 +13,10 @@ interface Auth {
   ehMaster: boolean;
   /** MASTER ou administrador de algum módulo: acessa a gestão de usuários. */
   ehGestor: boolean;
+  /** Hierarquia (2.8): vê o trabalho da equipe (supervisor para cima, com setor) */
+  veEquipe: boolean;
+  /** Coordenador ou diretor (com setor): decide os pedidos de exclusão da equipe */
+  decideEquipe: boolean;
   /** Módulos que o usuário pode abrir. */
   modulos: Modulo[];
   papelNo: (modulo: Modulo) => Perfil | null;
@@ -100,6 +104,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ehAdmin: ehAdminNo(usuario, "OFICIOS"),
       ehMaster: usuario?.perfil === "MASTER",
       ehGestor: ehGestor(usuario),
+      veEquipe: !!usuario?.ve_equipe,
+      decideEquipe: !!usuario?.ve_equipe && (usuario?.nivel === "COORDENADOR" || usuario?.nivel === "DIRETOR"),
       modulos: usuario ? MODULOS.filter((m) => temAcesso(usuario, m.modulo)).map((m) => m.modulo) : [],
       papelNo: (m: Modulo) => papelNo(usuario, m),
       ehAdminNo: (m: Modulo) => ehAdminNo(usuario, m),

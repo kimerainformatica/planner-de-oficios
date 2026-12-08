@@ -10,7 +10,7 @@ from app.models import Anexo, HistoricoStatus, Oficio, StatusOficio, TipoAnexo, 
 from app.schemas import AnexoOut
 from app.services import armazenamento
 from app.services.auditoria import Acao, referencia, registrar
-from app.services.oficios import buscar_oficio, escopo
+from app.services.oficios import buscar_oficio, escopo, pode_alterar
 
 NOME_TIPO = {TipoAnexo.OFICIO: "documento do ofício", TipoAnexo.REFERENCIA: "documento de referência",
              TipoAnexo.RESPOSTA: "evidência da resposta", TipoAnexo.RECEBIMENTO: "evidência da entrega"}
@@ -60,7 +60,7 @@ def enviar(
         int | None, Query(description="Obrigatório para RESPOSTA e RECEBIMENTO: o evento no histórico")
     ] = None,
 ):
-    oficio = buscar_oficio(db, oficio_id, usuario, detalhe=True)
+    oficio = buscar_oficio(db, oficio_id, usuario, detalhe=True, alterar=True)
     evento = None
     if tipo in EVENTOS:
         # Evidência pode ser anexada a qualquer momento pelo dono ou admin, inclusive após confirmar.
@@ -130,6 +130,8 @@ def baixar(
 @router.delete("/api/anexos/{anexo_id}", status_code=status.HTTP_204_NO_CONTENT)
 def excluir(anexo_id: int, db: DbDep, usuario: UsuarioDep):
     anexo = _buscar_anexo(db, anexo_id, usuario)
+    if not pode_alterar(anexo.oficio, usuario):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só quem cadastrou o ofício (ou o administrador) remove anexos")
     if anexo.tipo in EVENTOS and not eh_admin(usuario):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Só administradores removem evidências de resposta ou entrega")
     oficio = anexo.oficio

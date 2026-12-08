@@ -3,8 +3,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models import Destinatario, Modulo, NivelAlerta, Perfil, StatusOficio, StatusSolicitacao, TipoAnexo
-from app.services import cargos
+from app.models import (
+    Destinatario, Modulo, NivelAlerta, NivelHierarquia, Perfil, StatusOficio, StatusSolicitacao, TipoAnexo,
+)
+from app.services import cargos, hierarquia
 from app.services.assinatura_govbr import cpf_valido, mascarar_cpf
 
 
@@ -43,6 +45,11 @@ class UsuarioOut(Esquema):
     conselhos_exigidos: list[str] = []  # os conselhos aceitos para o cargo (vazio: o cargo não exige registro)
     conselho_pendente: bool = False  # o cargo exige registro e o cadastro não tem: pedido no próximo acesso
     trocar_senha: bool = False  # senha provisória: troca obrigatória no próximo acesso
+    # Hierarquia (2.8): setor, nível (o gravado ou o do cargo) e se a pessoa vê o trabalho da equipe (só no /me)
+    setor_id: int | None = None
+    setor_nome: str | None = None
+    nivel: NivelHierarquia | None = None
+    ve_equipe: bool = False
     modulos: list[AcessoModulo] = []
 
     @model_validator(mode="before")
@@ -56,6 +63,8 @@ class UsuarioOut(Esquema):
                 "conselho": v.conselho, "conselho_numero": v.conselho_numero, "conselho_uf": v.conselho_uf,
                 "conselho_registro": v.conselho_registro, "conselhos_exigidos": list(cargos.conselhos_exigidos(v.cargo)),
                 "conselho_pendente": v.conselho_pendente, "trocar_senha": bool(v.trocar_senha),
+                "setor_id": v.setor_id, "setor_nome": v.setor.nome if v.setor else None,
+                "nivel": hierarquia.nivel_de(v), "ve_equipe": hierarquia.ve_equipe(v),
                 "modulos": [
                     {"modulo": a.modulo, "perfil": a.perfil, "empresa_id": a.empresa_id,
                      "empresa_nome": a.empresa.nome if a.empresa else None}
@@ -359,6 +368,7 @@ class OficioOut(Esquema):
     dias_entrega: int | None = Field(default=None, description="Dias corridos da resposta até a entrega (recebidos)")
     nivel_alerta: NivelAlerta | None
     anexos: list[AnexoOut]
+    pode_alterar: bool = True  # False: a pessoa acompanha o ofício pela equipe (é de alguém do setor dela)
 
 
 class SolicitacaoOut(Esquema):
@@ -372,6 +382,7 @@ class SolicitacaoOut(Esquema):
     decidido_em: datetime | None
     solicitante_nome: str | None = None
     decidido_por_nome: str | None = None
+    pode_decidir: bool = False  # quem pergunta pode aprovar ou recusar (admin, coordenador ou diretor acima)
 
 
 class SolicitacaoCriar(Esquema):
