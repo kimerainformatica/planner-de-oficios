@@ -46,8 +46,8 @@ def _semear(url: str) -> None:
     with Session(engine) as db:
         semear(db)
         admin = Usuario(nome="Administrador", login="admin", senha_hash=gerar_hash_senha(SENHAS["admin"]),
-                        perfil=Perfil.MASTER)
-        ana = Usuario(nome="Ana Souza", login="ana", senha_hash=gerar_hash_senha(SENHAS["ana"]),
+                        perfil=Perfil.MASTER, cpf="52998224725")  # com CPF: sem ele o acesso para no primeiro login
+        ana = Usuario(nome="Ana Souza", login="ana", senha_hash=gerar_hash_senha(SENHAS["ana"]), cpf="11144477735",
                       modulos=[UsuarioModulo(modulo=Modulo.OFICIOS, perfil=Perfil.CLIENTE)])
         db.add_all([admin, ana])
         db.add_all(Feriado(data=d, descricao=t) for ano in (hoje.year - 1, hoje.year) for d, t in feriados_nacionais(ano))
@@ -83,11 +83,19 @@ def _porta_livre() -> int:
 
 
 @pytest.fixture(scope="session")
-def servidor(tmp_path_factory):
+def pasta(tmp_path_factory) -> Path:
+    return tmp_path_factory.mktemp("e2e")
+
+
+@pytest.fixture(scope="session")
+def url_banco(pasta) -> str:
+    return f"sqlite:///{(pasta / 'e2e.db').as_posix()}"
+
+
+@pytest.fixture(scope="session")
+def servidor(pasta, url_banco):
     if not (DIST / "index.html").is_file():
         pytest.skip("Compile o frontend antes (npm run build em frontend/)")
-    pasta = tmp_path_factory.mktemp("e2e")
-    url_banco = f"sqlite:///{(pasta / 'e2e.db').as_posix()}"
     _semear(url_banco)
     porta = _porta_livre()
     env = {**os.environ, "DATABASE_URL": url_banco, "STORAGE_DIR": str(pasta / "storage"), "APP_HOST": "127.0.0.1",

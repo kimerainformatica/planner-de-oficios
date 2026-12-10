@@ -54,6 +54,7 @@ from app.schemas_manutencao import (
     PaginaChamados,
     PainelEmpresa,
     PainelManutencao,
+    PessoaOut,
     PrazoOut,
     RelatorioCriar,
     RelatorioOut,
@@ -66,7 +67,7 @@ from app.services.auditoria import registrar as registrar_atividade
 from app.services.modulos import CATALOGO
 from app.services.oficios import cadastrar_oficio
 from app.services.oficios import escopo as escopo_planner
-from app.services.relatorio_tecnico import gerar_pdf
+from app.services import relatorio_tecnico
 
 router = APIRouter(
     prefix="/api/manutencao", tags=["Manutenções Integradas"], dependencies=[Depends(exige_acesso_ao(Modulo.MANUTENCAO))]
@@ -125,6 +126,8 @@ def _detalhe(c: Chamado, usuario: Usuario, agora, settings) -> ChamadoDetalhe:
         diagnostico_interacao_id=principal.id if (principal := regras.interacao_do_diagnostico(c)) else None,
         pode_reabrir=solicitante and c.status == StatusChamado.CONCLUIDO,
         pode_cancelar=solicitante and c.status in ABERTOS,
+        solucao=c.solucao, situacao_final=c.situacao_final, pendencias=c.pendencias,
+        concluido_por=PessoaOut.model_validate(c.concluido_por) if c.concluido_por else None,
     )
 
 
@@ -411,7 +414,8 @@ def criar_relatorio(chamado_id: int, dados: RelatorioCriar, db: DbDep, usuario: 
     atendido = regras.validar_data_resposta(chamado, atendido, agora, principal=chamado.diagnosticado_em is None)
     relatorio = RelatorioTecnico(
         chamado=chamado, tecnico=usuario, empresa=chamado.empresa, criado_em=agora, atendido_em=atendido,
-        **dados.model_dump(exclude={"atendido_em"}),
+        termino_em=regras.validar_termino(atendido, dados.termino_em, agora),
+        **dados.model_dump(exclude={"atendido_em", "termino_em"}),
     )
     db.add(relatorio)
     db.flush()  # o relatório precisa de id para o código RT-…
@@ -523,12 +527,17 @@ def editar_relatorio(relatorio_id: int, dados: RelatorioAtualizar, db: DbDep, us
     if interacao is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Relatório não encontrado")
     interacao, chamado = _registro_tecnico(db, interacao.id, usuario)
-    campos = dados.model_fields_set - {"motivo", "atendido_em"}
+    campos = dados.model_fields_set - {"motivo", "atendido_em", "termino_em"}
     mudancas = []
     if "atendido_em" in dados.model_fields_set and dados.atendido_em is not None:
         if (m := _mudar_data(chamado, interacao, dados.atendido_em, agora)):
             mudancas.append(m.replace("data e hora", "data e hora do atendimento", 1))
     alterados = []
+    termino = dados.termino_em if "termino_em" in dados.model_fields_set else relatorio.termino_em
+    termino = regras.validar_termino(relatorio.atendido_em, termino, agora)
+    if termino != relatorio.termino_em:
+        relatorio.termino_em = termino
+        alterados.append("término do atendimento")
     for campo in ROTULO_CAMPO_RELATORIO:
         if campo not in campos:
             continue
@@ -607,12 +616,26 @@ def pdf_relatorio(relatorio_id: int, db: DbDep, usuario: UsuarioDep, settings: S
     if relatorio is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Relatório não encontrado")
     chamado = regras.buscar(db, relatorio.chamado_id, usuario)
-    conteudo = gerar_pdf(relatorio, chamado, settings.unidade_nome.strip() or None)
-    nome = f"relatorio-{relatorio.codigo}-{chamado.codigo}.pdf"
+    conteudo = relatorio_tecnico.gerar_pdf(relatorio, chamado, settings)
+    return _pdf(conteudo, f"relatorio-{relatorio.codigo}-{chamado.codigo}.pdf", bruto)
+
+
+def _pdf(conteudo: bytes, nome: str, bruto: bool) -> Response:
+    # octet-stream + nosniff: o Edge intercepta PDFs pedidos via fetch (ver routers/anexos.py)
     return Response(
         conteudo, media_type="application/octet-stream" if bruto else "application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{nome}"', "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.get("/chamados/{chamado_id}/relatorio", summary="PDF do relatório de atendimento: o chamado inteiro, da "
+                                                        "abertura à conclusão, com os laudos externos no fim")
+def pdf_atendimento(chamado_id: int, db: DbDep, usuario: UsuarioDep, settings: SettingsDep, agora: AgoraDep,
+                    anexos: Annotated[bool, Query(description="Junta os PDFs externos no fim")] = True,
+                    bruto: bool = False):
+    chamado = regras.buscar(db, chamado_id, usuario)
+    conteudo = relatorio_tecnico.gerar_pdf_atendimento(chamado, agora, settings, com_anexos=anexos)
+    return _pdf(conteudo, f"atendimento-{chamado.codigo}.pdf", bruto)
 
 
 @router.get("/interacoes/{interacao_id}/arquivo", summary="Baixa o arquivo de uma interação do chamado")
@@ -806,8 +829,8 @@ def desvincular_oficio(chamado_id: int, oficio_id: int, db: DbDep, usuario: Usua
                         f"Desvinculou o ofício nº {oficio.numero} do chamado {chamado.codigo} das Manutenções Integradas",
                         oficio)
     regras.registrar(db, chamado, usuario, TipoInteracao.OFICIO, agora,
-                     f"Ofício nº {regras.numero_oficio(oficio)} desvinculado deste chamado. Ele continua nos Ofícios "
-                     "de Ofícios.")
+                     f"Ofício nº {regras.numero_oficio(oficio)} desvinculado deste chamado. Ele continua no módulo "
+                     "Ofícios.")
     db.commit()
     return _detalhe(chamado, usuario, agora, settings)
 
@@ -838,13 +861,18 @@ def concluir(chamado_id: int, dados: Conclusao, db: DbDep, usuario: UsuarioDep, 
     if chamado.diagnosticado_em is None:
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Registre o diagnóstico (resposta técnica ou relatório) antes de concluir")
+    fim = regras.validar_data_conclusao(chamado, dados.concluido_em, agora) if dados.concluido_em else agora
     chamado.status = StatusChamado.CONCLUIDO
-    chamado.concluido_em = agora
-    # Registro do tempo de solução: do diagnóstico até agora, em horas corridas
-    chamado.solucao_horas_corridas = max(regras.horas_entre(chamado.diagnosticado_em, agora), 0.0)
-    tempo = f"Tempo de solução após o diagnóstico: {regras.texto_horas(chamado.solucao_horas_corridas)}."
-    texto = f"{dados.texto}\n\n{tempo}" if dados.texto else f"Chamado concluído. {tempo}"
-    regras.registrar(db, chamado, usuario, TipoInteracao.CONCLUSAO, agora, texto)
+    chamado.concluido_em, chamado.concluido_por = fim, usuario
+    chamado.resultado, chamado.solucao = dados.resultado, dados.texto
+    chamado.situacao_final, chamado.pendencias = dados.situacao_final, dados.pendencias or None
+    # Registro do tempo de solução: do diagnóstico até o fim do serviço, em horas corridas
+    chamado.solucao_horas_corridas = max(regras.horas_entre(chamado.diagnosticado_em, fim), 0.0)
+    linhas = [dados.texto, "", f"Resultado: {regras.ROTULO_RESULTADO[dados.resultado]}."]
+    if chamado.pendencias:
+        linhas.append(f"Pendências: {chamado.pendencias}")
+    linhas.append(f"Tempo de solução após o diagnóstico: {regras.texto_horas(chamado.solucao_horas_corridas)}.")
+    regras.registrar(db, chamado, usuario, TipoInteracao.CONCLUSAO, agora, "\n".join(linhas), ocorrido_em=fim)
     db.commit()
     return _detalhe(chamado, usuario, agora, settings)
 
@@ -857,8 +885,11 @@ def reabrir(chamado_id: int, dados: Motivo, db: DbDep, usuario: UsuarioDep, sett
     regras.exigir_status(chamado, {StatusChamado.CONCLUIDO}, "reabrir")
     chamado.status = StatusChamado.EM_ATENDIMENTO
     chamado.concluido_em = None
-    # A solução anterior não resolveu: o tempo volta a contar do diagnóstico e é gravado na nova conclusão
+    # A solução anterior não resolveu: o tempo volta a contar do diagnóstico e é gravado na nova conclusão. O que foi
+    # informado na conclusão anterior continua na linha do tempo
     chamado.solucao_horas_corridas = None
+    chamado.concluido_por = chamado.resultado = chamado.solucao = None
+    chamado.situacao_final = chamado.pendencias = None
     regras.registrar(db, chamado, usuario, TipoInteracao.REABERTURA, agora, dados.motivo)
     db.commit()
     return _detalhe(chamado, usuario, agora, settings)

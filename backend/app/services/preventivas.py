@@ -1,9 +1,13 @@
 """Regras da manutenção preventiva (módulo Manutenções Integradas).
 
-- **Plano**: a rotina de uma empresa técnica (o que fazer, onde) e a periodicidade, definida pelo administrador.
+- **Plano**: a rotina de uma empresa técnica (o que fazer, onde, o checklist) e a periodicidade, definida pelo
+  administrador. Opcional: a data que cai no fim de semana passa para a segunda-feira (`dia_util`).
 - **Preventiva**: cada data prevista do plano. São criadas com antecedência (`HORIZONTE_DIAS`) e completadas
   sempre que as telas são abertas (`garantir`), sem tarefa agendada.
 - **Realização**: registrada pelo técnico da empresa (ou pelo operacional/administrador), com evidência opcional.
+- **Reagendamento**: quem fiscaliza muda a data de uma preventiva, com o motivo; a do cronograma fica em
+  `data_original` e o plano não cria outra no lugar.
+- **Cronograma**: o ano inteiro, plano por plano. As datas além do horizonte são calculadas (`projetar`), não gravadas.
 - **Ateste**: o operacional ou o administrador confirma que o serviço foi feito. É a base da fiscalização.
 
 A situação é calculada na hora (`situacao`): a preventiva conta como feita no prazo até `tolerancia_dias` dias
@@ -12,9 +16,11 @@ depois da data prevista.
 
 import calendar
 import enum
+from collections.abc import Iterator
 from datetime import date, timedelta
+from itertools import islice
 
-from sqlalchemy import ColumnElement, false, select, true
+from sqlalchemy import ColumnElement, false, func, select, true
 from sqlalchemy.orm import Session
 
 from app.models import PlanoPreventiva, Preventiva, StatusPreventiva, UnidadePeriodo, Usuario
@@ -67,6 +73,28 @@ def data_da_ocorrencia(inicio: date, k: int, intervalo: int, unidade: UnidadePer
     meses = inicio.month - 1 + n
     ano, mes = inicio.year + meses // 12, meses % 12 + 1
     return date(ano, mes, min(inicio.day, calendar.monthrange(ano, mes)[1]))
+
+
+def _no_dia_util(d: date) -> date:
+    """Sábado e domingo passam para a segunda-feira."""
+    return d + timedelta(days=7 - d.weekday()) if d.weekday() >= 5 else d
+
+
+def ocorrencias(plano: PlanoPreventiva, desde: date | None = None) -> Iterator[date]:
+    """As datas do plano, em ordem e sem repetir, a partir de `desde` (ou do início). Não tem fim: corte em quem usa."""
+    k = 0
+    if desde is not None and desde > plano.inicio:
+        # Começa perto de `desde` (um pouco antes, com folga), sem passar por todas as datas desde o início
+        dias = {UnidadePeriodo.DIAS: 1, UnidadePeriodo.SEMANAS: 7, UnidadePeriodo.MESES: 31}[plano.unidade]
+        k = max(0, (desde - plano.inicio).days // (dias * plano.intervalo) - 3)
+    ultima = None
+    while True:
+        d = data_da_ocorrencia(plano.inicio, k, plano.intervalo, plano.unidade)
+        d = _no_dia_util(d) if plano.dia_util else d
+        k += 1
+        if (desde is None or d >= desde) and d != ultima:
+            ultima = d
+            yield d
 
 
 def limite(p: Preventiva) -> date:
@@ -125,17 +153,17 @@ def gerar(db: Session, plano: PlanoPreventiva, hoje: date, desde: date | None = 
     """
     if not plano.ativo:
         return 0
-    existentes = set(db.scalars(select(Preventiva.data_prevista).where(Preventiva.plano_id == plano.id))) \
-        if plano.id else set()
+    existentes = set()
+    if plano.id:
+        for prevista, original in db.execute(select(Preventiva.data_prevista, Preventiva.data_original)
+                                             .where(Preventiva.plano_id == plano.id)):
+            existentes.update(d for d in (prevista, original) if d)  # a reagendada também ocupa a data de origem
     fim = hoje + timedelta(days=HORIZONTE_DIAS)
     tem_futura = any(d > hoje for d in existentes)  # sempre existe uma data depois de hoje
     criadas = 0
-    for k in range(MAX_OCORRENCIAS):
-        prevista = data_da_ocorrencia(plano.inicio, k, plano.intervalo, plano.unidade)
+    for prevista in islice(ocorrencias(plano, desde), MAX_OCORRENCIAS):
         if prevista > fim and tem_futura:
             break
-        if desde is not None and prevista < desde:
-            continue
         if prevista not in existentes:
             db.add(Preventiva(plano=plano, empresa_id=plano.empresa_id, data_prevista=prevista))
             criadas += 1
@@ -145,10 +173,15 @@ def gerar(db: Session, plano: PlanoPreventiva, hoje: date, desde: date | None = 
 
 def garantir(db: Session, hoje: date) -> None:
     """Completa as datas dos planos ativos (chamada ao abrir as telas). Nunca preenche para trás."""
+    # A última data de cada plano numa consulta só (a tela de avisos chama isto a cada minuto)
+    prevista, original = func.max(Preventiva.data_prevista), func.max(Preventiva.data_original)
+    ultimas = {pid: max(d for d in datas if d) for pid, *datas in db.execute(
+        select(Preventiva.plano_id, prevista, original).group_by(Preventiva.plano_id))}
     criadas = 0
-    for plano in db.scalars(select(PlanoPreventiva).where(PlanoPreventiva.ativo.is_(True))):
-        ultima = db.scalar(select(Preventiva.data_prevista).where(Preventiva.plano_id == plano.id)
-                           .order_by(Preventiva.data_prevista.desc()).limit(1))
+    for plano in db.scalars(select(PlanoPreventiva).where(PlanoPreventiva.ativo.is_(True))).all():
+        ultima = ultimas.get(plano.id)
+        if ultima is not None and ultima > hoje + timedelta(days=HORIZONTE_DIAS):
+            continue  # já passou do horizonte: nada a criar
         criadas += gerar(db, plano, hoje, desde=ultima + timedelta(days=1) if ultima else hoje)
     if criadas:
         db.commit()
@@ -156,12 +189,69 @@ def garantir(db: Session, hoje: date) -> None:
 
 def refazer_futuras(db: Session, plano: PlanoPreventiva, hoje: date) -> None:
     """Depois de mudar a periodicidade, o início ou a situação do plano: troca as preventivas ainda programadas
-    de hoje em diante pelas datas novas. O que já venceu ou foi registrado fica como está."""
+    de hoje em diante pelas datas novas. O que já venceu, foi registrado ou foi reagendado à mão fica como está
+    (com o plano desativado, saem também as reagendadas)."""
     for p in list(plano.preventivas):
-        if p.status == StatusPreventiva.PROGRAMADA and p.data_prevista >= hoje:
+        if p.status == StatusPreventiva.PROGRAMADA and p.data_prevista >= hoje and not (plano.ativo and p.data_original):
             plano.preventivas.remove(p)  # delete-orphan apaga
     db.flush()
     gerar(db, plano, hoje, desde=hoje)
+
+
+# ---------- cronograma ----------
+
+
+def projetar(plano: PlanoPreventiva, existentes: list[Preventiva], hoje: date, ate: date) -> list[date]:
+    """As datas do plano ainda não gravadas, depois da última existente até `ate` (para o cronograma do ano)."""
+    if not plano.ativo:
+        return []
+    ultima = max((d for p in existentes for d in (p.data_prevista, p.data_original) if d), default=None)
+    desde = max(hoje, ultima + timedelta(days=1)) if ultima else hoje
+    saida = []
+    for d in ocorrencias(plano, desde):
+        if d > ate:
+            return saida
+        saida.append(d)
+
+
+def cronograma(planos: list[PlanoPreventiva], ano: int, hoje: date) -> list[dict]:
+    """O ano de cada plano: em cada mês, as preventivas gravadas (com a situação) e as datas projetadas (situação
+    nula). Plano sem nenhuma no ano não aparece."""
+    saida = []
+    for plano in planos:
+        meses: list[list[tuple[date, Preventiva | None]]] = [[] for _ in range(12)]
+        for p in plano.preventivas:
+            if p.data_prevista.year == ano:
+                meses[p.data_prevista.month - 1].append((p.data_prevista, p))
+        for d in projetar(plano, plano.preventivas, hoje, date(ano, 12, 31)):
+            if d.year == ano:
+                meses[d.month - 1].append((d, None))
+        if any(meses):
+            for m in meses:
+                m.sort(key=lambda x: x[0])
+            saida.append({"plano": plano, "meses": meses})
+    return saida
+
+
+# ---------- checklist ----------
+
+
+class ResultadoItem(str, enum.Enum):
+    """A mesma escala das auditorias da unidade."""
+
+    C = "C"
+    NC = "NC"
+    PC = "PC"
+    NA = "NA"
+
+
+ROTULO_ITEM = {ResultadoItem.C: "Conforme", ResultadoItem.NC: "Não conforme", ResultadoItem.PC: "Parcialmente conforme",
+               ResultadoItem.NA: "Não se aplica"}
+
+
+def nao_conformes(p: Preventiva) -> list[dict]:
+    """Os itens do checklist que saíram não conformes ou parcialmente conformes."""
+    return [i for i in p.checklist or [] if i["resultado"] in ("NC", "PC")]
 
 
 # ---------- indicadores ----------

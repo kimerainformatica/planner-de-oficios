@@ -317,6 +317,14 @@ class TipoInteracao(str, enum.Enum):
     CORRECAO = "CORRECAO"  # correção de um registro (ex.: data e hora do diagnóstico)
 
 
+class ResultadoChamado(str, enum.Enum):
+    """Como o chamado terminou, informado na conclusão (2.11)."""
+
+    RESOLVIDO = "RESOLVIDO"
+    PROVISORIO = "PROVISORIO"  # funcionando, mas falta o serviço definitivo
+    NAO_RESOLVIDO = "NAO_RESOLVIDO"  # encerrado sem solução (ex.: equipamento condenado)
+
+
 class SituacaoEquipamento(str, enum.Enum):
     OPERANDO = "OPERANDO"
     OPERANDO_COM_RESTRICAO = "OPERANDO_COM_RESTRICAO"
@@ -369,11 +377,20 @@ class Chamado(Base):
     atualizado_em: Mapped[datetime] = mapped_column(DateTime)
     # Tempo de solução: do diagnóstico até a conclusão, em horas corridas, gravado ao concluir (apagado ao reabrir)
     solucao_horas_corridas: Mapped[float | None] = mapped_column(Float)
+    # Conclusão (2.11). Nulos nos concluídos antes dela: vale o texto da linha do tempo. Apagados ao reabrir.
+    resultado: Mapped[ResultadoChamado | None] = mapped_column(Enum(ResultadoChamado, name="resultado_chamado"))
+    solucao: Mapped[str | None] = mapped_column(Text)
+    situacao_final: Mapped[SituacaoEquipamento | None] = mapped_column(
+        Enum(SituacaoEquipamento, name="situacao_equipamento"))
+    pendencias: Mapped[str | None] = mapped_column(Text)
+    concluido_por_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL", name="fk_chamado_concluido_por"))
 
     empresa: Mapped[EmpresaManutencao] = relationship(lazy="joined")
     solicitante: Mapped[Usuario] = relationship(foreign_keys=[solicitante_id], lazy="joined")
     tecnico: Mapped[Usuario | None] = relationship(foreign_keys=[tecnico_id], lazy="joined")
     diagnosticado_por: Mapped[Usuario | None] = relationship(foreign_keys=[diagnosticado_por_id])
+    concluido_por: Mapped[Usuario | None] = relationship(foreign_keys=[concluido_por_id])
     interacoes: Mapped[list["ChamadoInteracao"]] = relationship(
         back_populates="chamado", cascade="all, delete-orphan", order_by="ChamadoInteracao.id"
     )
@@ -399,6 +416,7 @@ class RelatorioTecnico(Base):
     empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas_manutencao.id", ondelete="RESTRICT"))
     criado_em: Mapped[datetime] = mapped_column(DateTime)
     atendido_em: Mapped[datetime] = mapped_column(DateTime)  # data e hora do atendimento técnico
+    termino_em: Mapped[datetime | None] = mapped_column(DateTime)  # fim do atendimento (opcional)
     equipamento: Mapped[str | None] = mapped_column(String(120))
     identificacao: Mapped[str | None] = mapped_column(String(120))  # patrimônio / nº de série / tag
     diagnostico: Mapped[str] = mapped_column(Text)
@@ -475,6 +493,10 @@ class PlanoPreventiva(Base):
     inicio: Mapped[date] = mapped_column(Date)  # data da primeira preventiva (as demais contam a partir dela)
     # Dias corridos, depois da data prevista, em que a preventiva ainda conta como feita no prazo
     tolerancia_dias: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    # Checklist da rotina (2.11): o que conferir em cada preventiva. Nulo ou vazio: sem checklist
+    itens: Mapped[list[str] | None] = mapped_column(JSON)
+    # Data que cai no sábado ou no domingo passa para a segunda-feira
+    dia_util: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     ativo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     criado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
     criado_em: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -506,6 +528,8 @@ class Preventiva(Base):
     realizada_em: Mapped[date | None] = mapped_column(Date)
     executor: Mapped[str | None] = mapped_column(String(120))  # quem executou o serviço
     observacao: Mapped[str | None] = mapped_column(Text)
+    # Respostas do checklist, com o texto de cada item no dia: [{"item", "resultado": C|NC|PC|NA, "obs"}]
+    checklist: Mapped[list[dict] | None] = mapped_column(JSON)
     registrada_em: Mapped[datetime | None] = mapped_column(DateTime)
     registrada_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
     # Evidência: checklist, ordem de serviço ou relatório da empresa
@@ -515,6 +539,9 @@ class Preventiva(Base):
     arquivo_tamanho: Mapped[int | None] = mapped_column(Integer)
     arquivo_sha256: Mapped[str | None] = mapped_column(String(64))
     motivo: Mapped[str | None] = mapped_column(Text)  # por que não foi realizada
+    # Reagendada (2.11): a data do cronograma e o histórico das mudanças. O plano não cria outra na data de origem.
+    data_original: Mapped[date | None] = mapped_column(Date)
+    reagendamento: Mapped[str | None] = mapped_column(Text)
     # Ateste de quem fiscaliza (operacional ou administrador): confirma que o serviço foi feito
     atestada_em: Mapped[datetime | None] = mapped_column(DateTime)
     atestada_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))

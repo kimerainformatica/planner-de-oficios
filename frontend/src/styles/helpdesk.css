@@ -541,6 +541,9 @@
   color: var(--atencao);
   font-weight: 700;
 }
+.grupo-periodo {
+  flex-wrap: nowrap;
+}
 .input-curto {
   width: 90px;
   flex: none;
@@ -696,4 +699,307 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* ================= Relatório do sistema e conclusão ================= */
+.passo-relatorio {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-m);
+}
+.passo-relatorio legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primaria);
+}
+.aviso-rascunho,
+.aviso-pendencia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--raio-p);
+  font-size: 13px;
+}
+.aviso-rascunho {
+  background: var(--primaria-suave);
+}
+.aviso-pendencia {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  color: var(--atencao);
+  background: var(--atencao-fundo);
+  border: 1px solid var(--atencao-borda);
+}
+.aviso-pendencia > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.secao-conclusao {
+  border-left: 4px solid var(--primaria);
+}
+.secao-conclusao h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.opcoes-resultado {
+  display: grid;
+  gap: 8px;
+}
+.campo .opcao-resultado {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+  font-size: 13.5px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.opcao-resultado:hover {
+  border-color: var(--borda-forte);
+}
+.opcao-resultado:focus-within {
+  outline: 2px solid var(--foco);
+  outline-offset: 1px;
+}
+.opcao-resultado span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+/* ================= Preventivas: totais, checklist e cronograma ================= */
+.exportar-preventivas {
+  margin-left: auto;
+}
+.totais-preventivas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.total-preventiva {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-m);
+  background: var(--superficie);
+  font-weight: 400;
+}
+.total-preventiva strong {
+  font-size: 22px;
+  line-height: 1.2;
+}
+.total-preventiva span {
+  font-size: 13px;
+}
+.total-preventiva small {
+  color: var(--texto-suave);
+}
+.checklist-topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+}
+.checklist li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+}
+.checklist li + li {
+  border-top: 1px solid var(--borda);
+}
+.checklist-item {
+  font-size: 13.5px;
+}
+.checklist li > .input,
+.checklist-obs {
+  grid-column: 1 / -1;
+}
+.checklist-obs {
+  color: var(--texto-suave);
+}
+.checklist-opcoes {
+  display: inline-flex;
+  gap: 4px;
+}
+.checklist-opcoes label {
+  position: relative;
+  min-width: 38px;
+  padding: 6px 8px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+.checklist-opcoes input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.checklist-opcoes label:hover {
+  border-color: var(--borda-forte);
+}
+.checklist-opcoes label:focus-within {
+  outline: 2px solid var(--foco);
+  outline-offset: 1px;
+}
+.checklist-opcoes .item-C {
+  color: var(--normal);
+  background: var(--normal-fundo);
+  border-color: var(--normal-forte);
+}
+.checklist-opcoes .item-NC {
+  color: var(--critico);
+  background: var(--critico-fundo);
+  border-color: var(--critico-forte);
+}
+.checklist-opcoes .item-PC {
+  color: var(--atencao);
+  background: var(--atencao-fundo);
+  border-color: var(--atencao-forte);
+}
+.checklist-opcoes .item-NA {
+  color: var(--texto);
+  background: var(--nao-confirmado-fundo);
+  border-color: var(--borda-forte);
+}
+@media (max-width: 480px) {
+  .checklist li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.navegador-ano strong {
+  min-width: 60px;
+}
+.cronograma th,
+.cronograma td {
+  padding: 8px 5px;
+  text-align: center;
+}
+.cronograma th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 190px;
+  padding-left: 14px;
+  text-align: left;
+  background: var(--superficie);
+}
+.cronograma thead th:first-child {
+  background: var(--superficie-2);
+}
+.cronograma tbody th {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--texto);
+}
+.cronograma .num {
+  padding-right: 14px;
+  white-space: nowrap;
+}
+.cronograma thead .mes-atual {
+  color: var(--primaria);
+  background: var(--primaria-suave);
+}
+.cronograma tbody .mes-atual {
+  background: var(--superficie-2);
+}
+.cronograma tbody tr:last-child th {
+  border-bottom: 0;
+}
+@media (max-width: 640px) {
+  .cronograma th:first-child {
+    min-width: 130px;
+    max-width: 150px;
+  }
+}
+.legenda-cronograma li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cel-mes {
+  display: inline-block;
+  text-align: center;
+  min-width: 34px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+button.cel-mes {
+  cursor: pointer;
+}
+button.cel-mes:hover {
+  border-color: currentColor;
+}
+.cel-REALIZADA {
+  color: var(--normal);
+  background: var(--normal-fundo);
+}
+.cel-REALIZADA_COM_ATRASO,
+.cel-NA_JANELA {
+  color: var(--atencao);
+  background: var(--atencao-fundo);
+}
+.cel-ATRASADA {
+  color: var(--critico);
+  background: var(--critico-fundo);
+}
+.cel-NAO_REALIZADA {
+  color: var(--nao-confirmado);
+  background: var(--nao-confirmado-fundo);
+}
+.cel-PROGRAMADA {
+  color: var(--texto);
+  background: var(--superficie);
+  border-color: var(--borda-forte);
+}
+.cel-PROJETADA {
+  color: var(--texto-fraco);
+  border: 1px dashed var(--borda-forte);
+  font-weight: 500;
+}
+.legenda-cronograma {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--texto-suave);
 }

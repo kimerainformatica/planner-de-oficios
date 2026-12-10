@@ -4,12 +4,13 @@ Todas as rotas exigem acesso ao módulo (o MASTER sempre tem). O técnico vê s�
 """
 
 from datetime import date, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.deps import AgoraDep, DbDep, HojeDep, SettingsDep, UsuarioDep, exige_acesso_ao, exige_admin_do
 from app.models import Chamado, EmpresaManutencao, Modulo, PlanoPreventiva, Preventiva, StatusPreventiva, Usuario
@@ -18,6 +19,11 @@ from app.schemas_preventivas import (
     Ateste,
     Aviso,
     Avisos,
+    Cronograma,
+    DataCronograma,
+    ItemChecklist,
+    LinhaCronograma,
+    ModeloPlano,
     MotivoPreventiva,
     PaginaPreventivas,
     PlanoAtualizar,
@@ -25,12 +31,14 @@ from app.schemas_preventivas import (
     PlanoOut,
     PlanoRef,
     PreventivaOut,
+    Reagendar,
     ResumoPreventivas,
 )
-from app.services import armazenamento
+from app.services import armazenamento, relatorio_preventivas
 from app.services import manutencao as regras
 from app.services import preventivas as prev
 from app.services.manutencao import ABERTOS, SituacaoPrazo
+from app.services.modelos_preventiva import MODELOS
 from app.services.preventivas import SituacaoPreventiva
 
 router = APIRouter(
@@ -70,7 +78,8 @@ def _preventiva_out(p: Preventiva, usuario: Usuario, hoje: date) -> PreventivaOu
     programada = p.status == StatusPreventiva.PROGRAMADA
     return PreventivaOut(
         id=p.id, codigo=p.codigo, plano=_plano_ref(p.plano), empresa=EmpresaResumo.model_validate(p.empresa),
-        data_prevista=p.data_prevista, limite=prev.limite(p), status=p.status, situacao=prev.situacao(p, hoje),
+        data_prevista=p.data_prevista, data_original=p.data_original, reagendamento=p.reagendamento,
+        checklist=p.checklist, nao_conformes=len(prev.nao_conformes(p)), limite=prev.limite(p), status=p.status, situacao=prev.situacao(p, hoje),
         dias=(p.data_prevista - hoje).days, realizada_em=p.realizada_em, executor=p.executor, observacao=p.observacao,
         registrada_em=p.registrada_em, registrada_por=_pessoa(p.registrada_por), arquivo_nome=p.arquivo_nome,
         arquivo_mime=p.arquivo_mime, arquivo_tamanho=p.arquivo_tamanho, motivo=p.motivo, atestada_em=p.atestada_em,
@@ -80,6 +89,7 @@ def _preventiva_out(p: Preventiva, usuario: Usuario, hoje: date) -> PreventivaOu
         pode_atestar=fiscal and prev.aguardando_ateste(p),
         pode_nao_realizar=fiscal and programada and p.data_prevista <= hoje,
         pode_reabrir=regras.eh_admin(usuario) and not programada and p.atestada_em is None,
+        pode_reagendar=fiscal and programada,
     )
 
 
@@ -115,12 +125,22 @@ def _exigir(p: Preventiva, esperado: StatusPreventiva, acao: str) -> None:
 @router.get("/planos-preventiva", response_model=list[PlanoOut])
 def listar_planos(db: DbDep, usuario: UsuarioDep, hoje: HojeDep, empresa_id: int | None = None):
     prev.garantir(db, hoje)
-    consulta = select(PlanoPreventiva).where(prev.escopo_planos(usuario))
+    return [_plano_out(p, hoje) for p in _planos(db, usuario, empresa_id)]
+
+
+def _planos(db: Session, usuario: Usuario, empresa_id: int | None) -> list[PlanoPreventiva]:
+    consulta = select(PlanoPreventiva).where(prev.escopo_planos(usuario)).options(
+        selectinload(PlanoPreventiva.preventivas))
     if empresa_id is not None:
         consulta = consulta.where(PlanoPreventiva.empresa_id == empresa_id)
     planos = db.scalars(consulta).unique().all()
-    planos.sort(key=lambda p: (not p.ativo, p.empresa.nome, p.titulo.lower()))
-    return [_plano_out(p, hoje) for p in planos]
+    return sorted(planos, key=lambda p: (not p.ativo, p.empresa.nome, p.titulo.lower()))
+
+
+@router.get("/modelos-preventiva", response_model=list[ModeloPlano],
+            summary="Modelos de plano: sugestões que preenchem o formulário")
+def modelos_preventiva(_: AdminManutencao):
+    return MODELOS
 
 
 @router.post("/planos-preventiva", response_model=PlanoOut, status_code=status.HTTP_201_CREATED)
@@ -146,13 +166,13 @@ def criar_plano(dados: PlanoCriar, db: DbDep, admin: AdminManutencao, hoje: Hoje
 def atualizar_plano(plano_id: int, dados: PlanoAtualizar, db: DbDep, _: AdminManutencao, hoje: HojeDep):
     plano = _buscar_plano(db, plano_id)
     mudancas = dados.model_dump(exclude_unset=True)
-    agenda_antes = (plano.intervalo, plano.unidade, plano.inicio, plano.ativo)
+    agenda_antes = (plano.intervalo, plano.unidade, plano.inicio, plano.dia_util, plano.ativo)
     for campo, valor in mudancas.items():
         if campo in ("descricao", "local", "equipamento"):
             setattr(plano, campo, (valor or "").strip() or None)
-        elif valor is not None:
+        elif valor is not None or campo == "itens":  # checklist vazio: o plano fica sem checklist
             setattr(plano, campo, valor)
-    if (plano.intervalo, plano.unidade, plano.inicio, plano.ativo) != agenda_antes:
+    if (plano.intervalo, plano.unidade, plano.inicio, plano.dia_util, plano.ativo) != agenda_antes:
         # Mudou a agenda (ou o plano foi desativado/reativado): as programadas de hoje em diante são refeitas
         prev.refazer_futuras(db, plano, hoje)
     db.commit()
@@ -184,6 +204,19 @@ def listar_preventivas(
     aguardando_ateste: bool = Query(False, description="Só as realizadas ainda sem ateste"),
 ):
     """Sem `de`/`ate`: todas as datas até o horizonte (use com `situacao` ou `aguardando_ateste`)."""
+    todas, itens = _filtrar(db, usuario, hoje, de, ate, empresa_id, plano_id, situacao, aguardando_ateste)
+    return PaginaPreventivas(
+        de=de, ate=ate, itens=[_preventiva_out(p, usuario, hoje) for p in itens[:500]],
+        # O resumo é do período inteiro (não muda com o filtro de situação)
+        resumo=[ResumoPreventivas(**{**r, "empresa": EmpresaResumo.model_validate(r["empresa"])})
+                for r in prev.resumo_por_empresa(todas, hoje)],
+    )
+
+
+def _filtrar(db: Session, usuario: Usuario, hoje: date, de: date | None, ate: date | None, empresa_id: int | None,
+             plano_id: int | None, situacao: SituacaoPreventiva | None, aguardando_ateste: bool,
+             ) -> tuple[list[Preventiva], list[Preventiva]]:
+    """As preventivas do período e, delas, as que passam no filtro de situação."""
     prev.garantir(db, hoje)
     consulta = select(Preventiva).where(prev.escopo(usuario))
     if de is not None:
@@ -200,12 +233,110 @@ def listar_preventivas(
         itens = [p for p in itens if prev.situacao(p, hoje) == situacao]
     if aguardando_ateste:
         itens = [p for p in itens if prev.aguardando_ateste(p)]
-    return PaginaPreventivas(
-        de=de, ate=ate, itens=[_preventiva_out(p, usuario, hoje) for p in itens[:500]],
-        # O resumo é do período inteiro (não muda com o filtro de situação)
-        resumo=[ResumoPreventivas(**{**r, "empresa": EmpresaResumo.model_validate(r["empresa"])})
-                for r in prev.resumo_por_empresa(todas, hoje)],
-    )
+    return todas, itens
+
+
+# ---------- relatórios ----------
+
+Formato = Literal["pdf", "xlsx"]
+
+
+def _arquivo(conteudo: bytes, nome: str) -> Response:
+    # octet-stream + nosniff: o Edge intercepta PDFs pedidos via fetch (ver routers/anexos.py)
+    return Response(conteudo, media_type="application/octet-stream", headers={
+        "Content-Disposition": f'attachment; filename="{nome}"', "X-Content-Type-Options": "nosniff"})
+
+
+def _nome_empresa(db: Session, empresa_id: int | None) -> list[str]:
+    empresa = db.get(EmpresaManutencao, empresa_id) if empresa_id is not None else None
+    return [f"Empresa: {empresa.nome}"] if empresa else []
+
+
+@router.get("/preventivas/relatorio", summary="Relatório das preventivas do período, em PDF ou Excel (mesmos filtros da agenda)")
+def relatorio_do_periodo(
+    db: DbDep, usuario: UsuarioDep, hoje: HojeDep, agora: AgoraDep, settings: SettingsDep, formato: Formato = "pdf",
+    de: date | None = None, ate: date | None = None, empresa_id: int | None = None, plano_id: int | None = None,
+    situacao: SituacaoPreventiva | None = None, aguardando_ateste: bool = False,
+):
+    todas, itens = _filtrar(db, usuario, hoje, de, ate, empresa_id, plano_id, situacao, aguardando_ateste)
+    if de and ate:
+        titulo = f"{de:%d/%m/%Y} a {ate:%d/%m/%Y}"
+    else:
+        titulo = f"desde {de:%d/%m/%Y}" if de else f"até {ate:%d/%m/%Y}" if ate else "todas as datas"
+    filtros = _nome_empresa(db, empresa_id)
+    if situacao is not None:
+        filtros.append(f"Situação: {relatorio_preventivas.ROTULO[situacao].lower()}")
+    if aguardando_ateste:
+        filtros.append("Só as que aguardam ateste")
+    if formato == "xlsx":
+        conteudo = relatorio_preventivas.excel_periodo(todas, itens, hoje, titulo, filtros)
+    else:
+        conteudo = relatorio_preventivas.pdf_periodo(todas, itens, hoje, agora, settings, titulo, filtros)
+    return _arquivo(conteudo, f"preventivas-{(de or hoje):%Y-%m}.{formato}")
+
+
+@router.get("/preventivas/{preventiva_id}/ficha",
+            summary="PDF de uma preventiva: ordem de serviço (programada) ou o registro do que foi feito")
+def ficha(preventiva_id: int, db: DbDep, usuario: UsuarioDep, hoje: HojeDep, agora: AgoraDep, settings: SettingsDep):
+    p = _buscar(db, preventiva_id, usuario)
+    return _arquivo(relatorio_preventivas.pdf_ficha(p, hoje, agora, settings), f"preventiva-{p.codigo}.pdf")
+
+
+Ano = Annotated[int, Query(ge=2020, le=2100)]
+
+
+@router.get("/cronograma", response_model=Cronograma, summary="Cronograma do ano, plano por plano")
+def cronograma(db: DbDep, usuario: UsuarioDep, hoje: HojeDep, ano: Ano, empresa_id: int | None = None):
+    prev.garantir(db, hoje)
+    linhas = []
+    for linha in prev.cronograma(_planos(db, usuario, empresa_id), ano, hoje):
+        plano: PlanoPreventiva = linha["plano"]
+        datas = [p for m in linha["meses"] for _, p in m]
+        linhas.append(LinhaCronograma(
+            plano=_plano_ref(plano), empresa=EmpresaResumo.model_validate(plano.empresa), ativo=plano.ativo,
+            meses=[[DataCronograma(data=d, preventiva_id=p.id if p else None, situacao=prev.situacao(p, hoje) if p else None)
+                    for d, p in m] for m in linha["meses"]],
+            total=len(datas), realizadas=sum(p is not None and p.status == StatusPreventiva.REALIZADA for p in datas),
+        ))
+    return Cronograma(ano=ano, linhas=linhas)
+
+
+@router.get("/cronograma/relatorio", summary="Cronograma do ano em PDF ou Excel")
+def relatorio_do_cronograma(db: DbDep, usuario: UsuarioDep, hoje: HojeDep, agora: AgoraDep, settings: SettingsDep,
+                            ano: Ano, formato: Formato = "pdf", empresa_id: int | None = None):
+    prev.garantir(db, hoje)
+    linhas = prev.cronograma(_planos(db, usuario, empresa_id), ano, hoje)
+    if formato == "xlsx":
+        conteudo = relatorio_preventivas.excel_cronograma(linhas, ano, hoje)
+    else:
+        conteudo = relatorio_preventivas.pdf_cronograma(linhas, ano, hoje, agora, settings, _nome_empresa(db, empresa_id))
+    return _arquivo(conteudo, f"cronograma-preventivas-{ano}.{formato}")
+
+
+# ---------- registro ----------
+
+_LISTA_CHECKLIST = TypeAdapter(list[ItemChecklist])
+
+
+def _conferir_checklist(plano: PlanoPreventiva, enviado: str | None) -> list[dict] | None:
+    """As respostas na ordem do plano. Todos os itens respondidos; o que não está conforme diz por quê."""
+    if not plano.itens:
+        return None
+    try:
+        respostas = {r.item: r for r in _LISTA_CHECKLIST.validate_json(enviado or "[]")}
+    except ValidationError:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Checklist inválido") from None
+    if set(respostas) - set(plano.itens):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "O checklist deste plano mudou: feche e abra o registro de novo")
+    faltam = len(plano.itens) - len(respostas)
+    if faltam:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"Responda o checklist inteiro ({'falta 1 item' if faltam == 1 else f'faltam {faltam} itens'})")
+    for r in respostas.values():
+        if r.resultado in (prev.ResultadoItem.NC, prev.ResultadoItem.PC) and not r.obs:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Diga o que houve em: {r.item}")
+    return [respostas[item].model_dump(mode="json") for item in plano.itens]
 
 
 @router.post("/preventivas/{preventiva_id}/realizar", response_model=PreventivaOut,
@@ -215,10 +346,12 @@ def realizar(
     realizada_em: Annotated[date, Form()],
     executor: Annotated[str | None, Form(max_length=120)] = None,
     observacao: Annotated[str | None, Form(max_length=5000)] = None,
+    checklist: Annotated[str | None, Form(max_length=60_000, description='JSON: [{"item", "resultado", "obs"}]')] = None,
     arquivo: Annotated[UploadFile | None, File()] = None,
 ):
     p = _buscar(db, preventiva_id, usuario)
     _exigir(p, StatusPreventiva.PROGRAMADA, "registrar a realização de")
+    respostas = _conferir_checklist(p.plano, checklist)
     if realizada_em > hoje:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A data da realização não pode estar no futuro")
     if realizada_em < p.data_prevista - timedelta(days=prev.ANTECIPACAO_DIAS):
@@ -228,6 +361,7 @@ def realizar(
         arquivo = None
     salvo = armazenamento.salvar_upload(arquivo, settings) if arquivo is not None else None
     p.status = StatusPreventiva.REALIZADA
+    p.checklist = respostas
     p.realizada_em = realizada_em
     p.executor = (executor or "").strip() or usuario.nome
     p.observacao = (observacao or "").strip() or None
@@ -274,6 +408,27 @@ def nao_realizada(preventiva_id: int, dados: MotivoPreventiva, db: DbDep, usuari
     return _preventiva_out(p, usuario, hoje)
 
 
+@router.post("/preventivas/{preventiva_id}/reagendar", response_model=PreventivaOut,
+             summary="Muda a data de uma preventiva programada, com o motivo (operacional ou administrador)")
+def reagendar(preventiva_id: int, dados: Reagendar, db: DbDep, usuario: UsuarioDep, hoje: HojeDep, agora: AgoraDep):
+    p = _buscar(db, preventiva_id, usuario)
+    _exigir_fiscal(usuario)
+    _exigir(p, StatusPreventiva.PROGRAMADA, "reagendar")
+    if dados.data < hoje:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A nova data não pode ser no passado")
+    if dados.data > hoje + timedelta(days=366):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A nova data pode ser de até um ano à frente")
+    if db.scalar(select(Preventiva.id).where(Preventiva.plano_id == p.plano_id, Preventiva.data_prevista == dados.data)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este plano já tem uma preventiva nessa data")
+    linha = (f"{agora:%d/%m/%Y}: de {p.data_prevista:%d/%m/%Y} para {dados.data:%d/%m/%Y}, por {usuario.nome}. "
+             f"Motivo: {dados.motivo}")
+    p.reagendamento = f"{p.reagendamento}\n{linha}" if p.reagendamento else linha
+    original = p.data_original or p.data_prevista
+    p.data_original, p.data_prevista = (None if dados.data == original else original), dados.data
+    db.commit()
+    return _preventiva_out(p, usuario, hoje)
+
+
 @router.post("/preventivas/{preventiva_id}/reabrir", response_model=PreventivaOut,
              summary="Desfaz o registro (realização ou não realizada) de uma preventiva ainda sem ateste")
 def reabrir(preventiva_id: int, db: DbDep, usuario: AdminManutencao, settings: SettingsDep, hoje: HojeDep):
@@ -285,6 +440,7 @@ def reabrir(preventiva_id: int, db: DbDep, usuario: AdminManutencao, settings: S
     caminho = p.arquivo_caminho
     p.status = StatusPreventiva.PROGRAMADA
     p.realizada_em = p.executor = p.observacao = p.motivo = p.registrada_em = p.registrada_por = None
+    p.checklist = None
     p.arquivo_nome = p.arquivo_caminho = p.arquivo_mime = p.arquivo_tamanho = p.arquivo_sha256 = None
     db.commit()
     if caminho:

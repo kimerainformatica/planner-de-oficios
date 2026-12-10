@@ -184,9 +184,9 @@ def test_diagnostico_depois_do_prazo_fica_com_atraso(api, estado, paulo, tiago):
 def test_concluir_reabrir_e_cancelar(api, paulo, tiago):
     oid = abrir(api, paulo).json()["id"]
     url = f"/api/manutencao/chamados/{oid}"
-    assert api.post(f"{url}/concluir", json={}, headers=tiago).status_code == 409  # sem diagnóstico
+    assert api.post(f"{url}/concluir", json={"texto": "Serviço feito"}, headers=tiago).status_code == 409  # sem diagnóstico
     api.post(f"{url}/interacoes", data={"texto": "Cabo solto", "diagnostico": "true"}, headers=tiago)
-    assert api.post(f"{url}/concluir", json={}, headers=paulo).status_code == 403  # operacional não conclui
+    assert api.post(f"{url}/concluir", json={"texto": "Serviço feito"}, headers=paulo).status_code == 403  # operacional não conclui
     c = api.post(f"{url}/concluir", json={"texto": "Cabo reconectado"}, headers=tiago).json()
     assert c["status"] == "CONCLUIDO" and c["pode_reabrir"] is False  # técnico não reabre
     assert api.post(f"{url}/interacoes", data={"texto": "x", "diagnostico": "true"}, headers=tiago).status_code == 409
@@ -237,7 +237,7 @@ def test_data_e_hora_do_diagnostico_informadas_e_corrigidas(api, estado, paulo, 
     assert api.patch(f"{url}/diagnostico", json=corpo, headers=tiago).status_code == 409  # mesma data
 
     # Concluído: corrigir a data refaz o tempo de solução, que não pode passar da conclusão
-    api.post(f"{url}/concluir", json={}, headers=tiago)  # qui 22/10 15:00 → 28 h depois do diagnóstico
+    api.post(f"{url}/concluir", json={"texto": "Serviço feito"}, headers=tiago)  # qui 22/10 15:00 → 28 h depois do diagnóstico
     estado["agora"] = datetime(2026, 10, 23, 9)
     c = api.patch(f"{url}/diagnostico", json={"diagnosticado_em": "2026-10-21T15:00"}, headers=marta).json()
     assert c["solucao_horas_corridas"] == 24
@@ -400,7 +400,7 @@ def test_tempo_de_solucao_apos_o_diagnostico_fica_registrado(api, estado, paulo,
     c = api.post(f"{url}/reabrir", json={"motivo": "Voltou a desligar"}, headers=paulo).json()
     assert c["solucao_horas_corridas"] is None  # reaberto: o tempo volta a contar
     estado["agora"] = datetime(2026, 10, 22, 10)
-    c = api.post(f"{url}/concluir", json={}, headers=tiago).json()
+    c = api.post(f"{url}/concluir", json={"texto": "Serviço feito"}, headers=tiago).json()
     assert c["solucao_horas_corridas"] == 48  # do diagnóstico (ter 10:00) até a nova conclusão (qui 10:00)
 
     p = api.get("/api/manutencao/painel", headers=paulo).json()
@@ -469,7 +469,7 @@ def test_quadro_do_tecnico_acompanha_cada_etapa(api, estado, paulo, tiago, carla
     api.patch(f"/api/oficios/{oficio}/status", json={"status": "CONFIRMADO", "data_resposta": "2026-10-20"}, headers=admin)
     api.patch(f"/api/oficios/{oficio}/status", json={"status": "RECEBIDO", "data_recebimento": "2026-10-20"}, headers=admin)
     estado["agora"] = datetime(2026, 10, 20, 15)
-    api.post(f"/api/manutencao/chamados/{b}/concluir", json={}, headers=tiago)
+    api.post(f"/api/manutencao/chamados/{b}/concluir", json={"texto": "Serviço feito"}, headers=tiago)
     cols, q = colunas(tiago)
     assert cols["AGUARDANDO_PECAS"] == [] and cols["EM_EXECUCAO"] == [c] and cols["CONCLUIDOS"] == [b]
     assert q["resumo"]["media_horas_solucao"] == 5 and q["resumo"]["diagnostico_no_prazo_pct"] == 100

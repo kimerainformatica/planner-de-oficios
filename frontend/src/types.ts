@@ -196,6 +196,9 @@ export interface PrazoChamado {
   horas_ate_diagnostico: number | null;
 }
 
+/** Como o chamado terminou: de vez, com solução provisória ou sem solução. */
+export type ResultadoChamado = "RESOLVIDO" | "PROVISORIO" | "NAO_RESOLVIDO";
+
 export interface Chamado {
   id: number;
   codigo: string;
@@ -218,6 +221,8 @@ export interface Chamado {
   prazo: PrazoChamado;
   /** Do diagnóstico até a conclusão, gravado ao concluir. */
   solucao_horas_corridas: number | null;
+  /** Como o problema ficou, informado na conclusão. */
+  resultado: ResultadoChamado | null;
   /** Em aberto e já diagnosticado: horas corridas desde o diagnóstico. */
   execucao_horas: number | null;
   /** Solicitações de peças/equipamentos ainda não entregues. */
@@ -305,6 +310,8 @@ export interface RelatorioTecnico {
   empresa: Referencia;
   criado_em: string;
   atendido_em: string;
+  /** Fim do atendimento, quando informado. */
+  termino_em: string | null;
   equipamento: string | null;
   identificacao: string | null;
   diagnostico: string;
@@ -334,6 +341,11 @@ export interface Interacao {
 export interface ChamadoDetalhe extends Chamado {
   interacoes: Interacao[];
   oficios: OficioVinculado[];
+  /** Conclusão: o que foi feito, como o equipamento ficou e o que falta. */
+  solucao: string | null;
+  situacao_final: SituacaoEquipamento | null;
+  pendencias: string | null;
+  concluido_por: Referencia | null;
   pode_solicitar_pecas: boolean;
   pode_assumir: boolean;
   pode_responder: boolean;
@@ -639,6 +651,10 @@ export interface PlanoPreventiva {
   periodicidade: string;
   inicio: string;
   tolerancia_dias: number;
+  /** Checklist: o que conferir em cada preventiva. */
+  itens: string[] | null;
+  /** Sábado e domingo passam para a segunda-feira. */
+  dia_util: boolean;
   ativo: boolean;
   proxima: string | null;
   previstas: number;
@@ -646,13 +662,26 @@ export interface PlanoPreventiva {
   atrasadas: number;
 }
 
+/** A mesma escala das auditorias: conforme, não conforme, parcialmente conforme, não se aplica. */
+export type ResultadoItem = "C" | "NC" | "PC" | "NA";
+
+export interface ItemChecklist {
+  item: string;
+  resultado: ResultadoItem;
+  obs: string | null;
+}
+
 /** Uma data prevista do plano, com o registro da realização e o ateste. */
 export interface Preventiva {
   id: number;
   codigo: string;
-  plano: Pick<PlanoPreventiva, "id" | "titulo" | "descricao" | "local" | "equipamento" | "tolerancia_dias" | "periodicidade">;
+  plano: PlanoRef;
   empresa: Referencia;
   data_prevista: string;
+  /** A data do cronograma, se foi reagendada. */
+  data_original: string | null;
+  /** Histórico das mudanças de data, com os motivos. */
+  reagendamento: string | null;
   /** Último dia para contar como feita no prazo. */
   limite: string;
   status: StatusPreventiva;
@@ -662,6 +691,9 @@ export interface Preventiva {
   realizada_em: string | null;
   executor: string | null;
   observacao: string | null;
+  checklist: ItemChecklist[] | null;
+  /** Itens não conformes ou parcialmente conformes. */
+  nao_conformes: number;
   registrada_em: string | null;
   registrada_por: Referencia | null;
   arquivo_nome: string | null;
@@ -675,6 +707,47 @@ export interface Preventiva {
   pode_atestar: boolean;
   pode_nao_realizar: boolean;
   pode_reabrir: boolean;
+  pode_reagendar: boolean;
+}
+
+export type PlanoRef = Pick<
+  PlanoPreventiva,
+  "id" | "titulo" | "descricao" | "local" | "equipamento" | "tolerancia_dias" | "itens" | "periodicidade"
+>;
+
+export interface DataCronograma {
+  data: string;
+  /** Nulo: data calculada, ainda não gravada. */
+  preventiva_id: number | null;
+  situacao: SituacaoPreventiva | null;
+}
+
+export interface LinhaCronograma {
+  plano: PlanoRef;
+  empresa: Referencia;
+  ativo: boolean;
+  /** 12 posições, de janeiro a dezembro. */
+  meses: DataCronograma[][];
+  total: number;
+  realizadas: number;
+}
+
+export interface Cronograma {
+  ano: number;
+  linhas: LinhaCronograma[];
+}
+
+/** Sugestão para criar um plano: preenche o formulário, que continua editável. */
+export interface ModeloPlano {
+  codigo: string;
+  area: string;
+  titulo: string;
+  descricao: string;
+  equipamento: string | null;
+  intervalo: number;
+  unidade: UnidadePeriodo;
+  tolerancia_dias: number;
+  itens: string[];
 }
 
 /** Previsto x realizado de uma empresa no período. */

@@ -6,7 +6,7 @@ import {
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  assumirChamado, baixarAnexoOficio, cancelarChamado, concluirChamado, desvincularOficio, oficiosDisponiveis,
+  assumirChamado, baixarAnexoOficio, cancelarChamado, desvincularOficio, oficiosDisponiveis,
   reabrirChamado, responderChamado, solicitarPecas, tiposSolicitacao, verChamado, vincularOficio,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthContext";
@@ -16,9 +16,10 @@ import { Botao, Campo, Carregando, ErroBox, Modal, StatusBadge } from "../../com
 import type { AnexoOficio, ChamadoDetalhe as Detalhe, Destinatario, Interacao, OficioVinculado } from "../../types";
 import { salvarArquivo } from "../../utils/arquivo";
 import { data, dataHora, hojeIso, ROTULO_DESTINATARIO, tamanho } from "../../utils/formato";
-import { horas, ROTULO_INTERACAO, ROTULO_PAPEL_MANUTENCAO } from "../../utils/manutencao";
+import { CLASSE_RESULTADO, horas, ROTULO_INTERACAO, ROTULO_PAPEL_MANUTENCAO, ROTULO_RESULTADO } from "../../utils/manutencao";
 import { Dado } from "../oficio/Dados";
 import { BadgePrazo, BadgeStatusChamado } from "./comum";
+import { BotaoAtendimento, ModalConcluir, SecaoConclusao } from "./Conclusao";
 import { ArquivoExterno, BotaoPdf, SecaoDiagnostico, VisaoRelatorio } from "./Diagnostico";
 
 type Janela = "concluir" | "reabrir" | "cancelar" | "pecas" | "vincular" | null;
@@ -60,9 +61,13 @@ export function ChamadoDetalhe() {
           <div className="linha-badges">
             <BadgeStatusChamado status={c.status} />
             <BadgePrazo prazo={c.prazo} comTexto />
+            {c.resultado && c.resultado !== "RESOLVIDO" && (
+              <span className={`badge ${CLASSE_RESULTADO[c.resultado]}`}>{ROTULO_RESULTADO[c.resultado]}</span>
+            )}
           </div>
         </div>
         <div className="grupo acoes-chamado">
+          {c.diagnosticado_em && <BotaoAtendimento chamado={c} />}
           {c.pode_assumir && (
             <Botao className="btn btn-secundario" carregando={assumir.isPending} onClick={() => assumir.mutate()}>
               <Hand size={17} /> Assumir
@@ -109,15 +114,13 @@ export function ChamadoDetalhe() {
           {c.execucao_horas !== null && (
             <Dado rotulo="Em execução desde o diagnóstico" valor={horas(c.execucao_horas)} />
           )}
-          {c.concluido_em && <Dado rotulo="Concluído em" valor={dataHora(c.concluido_em)} />}
-          {c.solucao_horas_corridas !== null && (
-            <Dado rotulo="Tempo de solução após o diagnóstico" valor={<strong>{horas(c.solucao_horas_corridas)}</strong>} />
-          )}
           {c.cancelado_em && <Dado rotulo="Cancelado em" valor={dataHora(c.cancelado_em)} />}
         </dl>
         <h3 className="titulo-descricao">Descrição do problema</h3>
         <p className="texto-livre">{c.descricao}</p>
       </section>
+
+      {c.status === "CONCLUIDO" && <SecaoConclusao chamado={c} />}
 
       <SecaoDiagnostico chamado={c} aoSalvar={atualizar} />
 
@@ -199,15 +202,14 @@ export function ChamadoDetalhe() {
         <ModalDesvincular chamado={c} oficio={desvincular} aoFechar={() => setDesvincular(null)} aoSalvar={atualizarOficios} />
       )}
       {janela === "concluir" && (
-        <ModalTexto titulo="Concluir chamado" rotulo="Resumo da solução" obrigatorio={false} botao="Concluir"
-          acao={(t) => concluirChamado(id, t)} aoFechar={() => setJanela(null)} aoSalvar={atualizar} />
+        <ModalConcluir chamado={c} aoFechar={() => setJanela(null)} aoSalvar={atualizar} />
       )}
       {janela === "reabrir" && (
-        <ModalTexto titulo="Reabrir chamado" rotulo="Motivo da reabertura *" obrigatorio botao="Reabrir"
+        <ModalTexto titulo="Reabrir chamado" rotulo="Motivo da reabertura *" botao="Reabrir"
           acao={(t) => reabrirChamado(id, t)} aoFechar={() => setJanela(null)} aoSalvar={atualizar} />
       )}
       {janela === "cancelar" && (
-        <ModalTexto titulo="Cancelar chamado" rotulo="Motivo do cancelamento *" obrigatorio botao="Cancelar chamado"
+        <ModalTexto titulo="Cancelar chamado" rotulo="Motivo do cancelamento *" botao="Cancelar chamado"
           acao={(t) => cancelarChamado(id, t)} aoFechar={() => setJanela(null)} aoSalvar={atualizar} perigo />
       )}
     </>
@@ -242,7 +244,8 @@ function ItemLinhaTempo({ i }: { i: Interacao }) {
         {i.ocorrido_em && Math.abs(new Date(i.ocorrido_em).getTime() - new Date(i.criado_em).getTime()) >= 60_000 && (
           <small className="evento-ocorrido">
             <CalendarClock size={13} aria-hidden />
-            {i.tipo === "RELATORIO" ? "Atendimento" : "Diagnóstico"} em {dataHora(i.ocorrido_em)}
+            {i.tipo === "RELATORIO" ? "Atendimento" : i.tipo === "CONCLUSAO" ? "Serviço terminado" : "Diagnóstico"} em{" "}
+            {dataHora(i.ocorrido_em)}
           </small>
         )}
         {i.texto && <p className="texto-livre">{i.texto}</p>}
@@ -330,8 +333,8 @@ function Responder({ chamado, aoSalvar }: { chamado: Detalhe; aoSalvar: (c: Deta
   );
 }
 
-function ModalTexto({ titulo, rotulo, obrigatorio, botao, acao, aoFechar, aoSalvar, perigo }: {
-  titulo: string; rotulo: string; obrigatorio: boolean; botao: string; perigo?: boolean;
+function ModalTexto({ titulo, rotulo, botao, acao, aoFechar, aoSalvar, perigo }: {
+  titulo: string; rotulo: string; botao: string; perigo?: boolean;
   acao: (texto: string) => Promise<Detalhe>; aoFechar: () => void; aoSalvar: (c: Detalhe) => void;
 }) {
   const [texto, setTexto] = useState("");
@@ -346,8 +349,8 @@ function ModalTexto({ titulo, rotulo, obrigatorio, botao, acao, aoFechar, aoSalv
     <Modal titulo={titulo} aoFechar={aoFechar}>
       <form className="formulario" onSubmit={(e) => { e.preventDefault(); salvar.mutate(); }}>
         <Campo rotulo={rotulo}>
-          {(id) => <textarea id={id} className="input" rows={4} autoFocus required={obrigatorio}
-            minLength={obrigatorio ? 3 : undefined} maxLength={5000} value={texto} onChange={(e) => setTexto(e.target.value)} />}
+          {(id) => <textarea id={id} className="input" rows={4} autoFocus required
+            minLength={3} maxLength={5000} value={texto} onChange={(e) => setTexto(e.target.value)} />}
         </Campo>
         {salvar.isError && <div className="alerta-erro">{salvar.error.message}</div>}
         <div className="acoes-form">

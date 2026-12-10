@@ -1,23 +1,30 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BadgeCheck, CalendarCheck, ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, Pencil, Plus, RotateCcw, Trash2,
+  BadgeCheck, CalendarCheck, CalendarClock, ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, FileText, Pencil, Plus, RotateCcw, Trash2,
   XCircle,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  atestarPreventiva, atualizarPlanoPreventiva, baixarEvidenciaPreventiva, criarPlanoPreventiva, excluirPlanoPreventiva,
-  listarEmpresas, listarPlanosPreventiva, listarPreventivas, preventivaNaoRealizada, realizarPreventiva, reabrirPreventiva,
+  atestarPreventiva, atualizarPlanoPreventiva, baixarEvidenciaPreventiva, baixarFichaPreventiva, criarPlanoPreventiva,
+  excluirPlanoPreventiva, exportarPreventivas, listarEmpresas, listarPlanosPreventiva, listarPreventivas, modelosPreventiva,
+  preventivaNaoRealizada, realizarPreventiva, reabrirPreventiva, reagendarPreventiva,
 } from "../../api/endpoints";
 import { useAuth } from "../../auth/AuthContext";
 import { SeletorArquivo } from "../../components/SeletorArquivo";
 import { useToast } from "../../components/Toast";
 import { Botao, Campo, Carregando, ErroBox, Modal } from "../../components/ui";
-import type { PlanoPreventiva, Preventiva, SituacaoPreventiva, UnidadePeriodo } from "../../types";
+import type {
+  ItemChecklist, ModeloPlano, PaginaPreventivas, PlanoPreventiva, Preventiva, ResultadoItem, SituacaoPreventiva, UnidadePeriodo,
+} from "../../types";
 import { salvarArquivo } from "../../utils/arquivo";
 import { data, dataHora, hojeIso, tamanho } from "../../utils/formato";
-import { CLASSE_PREVENTIVA, ROTULO_PREVENTIVA, ROTULO_UNIDADE_PERIODO, textoDias } from "../../utils/manutencao";
+import {
+  CLASSE_PREVENTIVA, ROTULO_ITEM, ROTULO_PREVENTIVA, ROTULO_UNIDADE_PERIODO, textoDias,
+} from "../../utils/manutencao";
 import { Dado } from "../oficio/Dados";
+import { BotoesExportar } from "./comum";
+import { Cronograma } from "./Cronograma";
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
   "novembro", "dezembro"];
@@ -45,15 +52,15 @@ function nomeDoMes(mes: string): string {
 type Acao = { tipo: "realizar" | "atestar" | "detalhes"; preventiva: Preventiva } | null;
 
 /**
- * Manutenção preventiva: a agenda (o que cada empresa tem para fazer, o que fez e o ateste de quem fiscaliza) e os
- * planos (a periodicidade de cada rotina, definida pelo administrador).
+ * Manutenção preventiva: a agenda (o que cada empresa tem para fazer, o que fez e o ateste de quem fiscaliza), o
+ * cronograma (o ano inteiro de cada rotina) e os planos (a periodicidade de cada rotina, definida pelo administrador).
  */
 export function Preventivas() {
   const [sp, setSp] = useSearchParams();
   const { papelNo, ehAdminNo } = useAuth();
   const tecnico = papelNo("MANUTENCAO") === "TECNICO";
   const admin = ehAdminNo("MANUTENCAO");
-  const aba = sp.get("aba") === "planos" ? "planos" : "agenda";
+  const aba = sp.get("aba") === "planos" ? "planos" : sp.get("aba") === "cronograma" ? "cronograma" : "agenda";
   const [novoPlano, setNovoPlano] = useState(false);
 
   function mudar(novos: Record<string, string | undefined>) {
@@ -79,6 +86,7 @@ export function Preventivas() {
         <div className="grupo filtros-quadro">
           <div className="alternador" role="group" aria-label="Visão">
             <button className={aba === "agenda" ? "ativo" : ""} onClick={() => mudar({ aba: undefined })}>Agenda</button>
+            <button className={aba === "cronograma" ? "ativo" : ""} onClick={() => mudar({ aba: "cronograma" })}>Cronograma</button>
             <button className={aba === "planos" ? "ativo" : ""} onClick={() => mudar({ aba: "planos" })}>Planos</button>
           </div>
           {admin && (
@@ -89,7 +97,9 @@ export function Preventivas() {
         </div>
       </header>
 
-      {aba === "agenda" ? <Agenda sp={sp} mudar={mudar} tecnico={tecnico} /> : <Planos admin={admin} />}
+      {aba === "agenda" ? <Agenda sp={sp} mudar={mudar} tecnico={tecnico} />
+        : aba === "cronograma" ? <Cronograma sp={sp} mudar={mudar} tecnico={tecnico} />
+        : <Planos admin={admin} />}
       {novoPlano && <ModalPlano plano={null} aoFechar={() => setNovoPlano(false)} />}
     </>
   );
@@ -145,11 +155,13 @@ function Agenda({ sp, mudar, tecnico }: {
           {SITUACOES.map((s) => <option key={s} value={s}>{ROTULO_PREVENTIVA[s]}</option>)}
           <option value="ATESTE">Realizadas aguardando ateste</option>
         </select>
+        <BotoesExportar gerar={(f) => exportarPreventivas(f, filtros)} desativado={!consulta.data?.itens.length} />
       </div>
 
       {consulta.isPending ? <Carregando /> : consulta.isError ? <ErroBox erro={consulta.error} /> : (
         <>
-          {consulta.data.resumo.length > 0 && (
+          <Totais resumo={consulta.data.resumo} />
+          {consulta.data.resumo.length > 1 && (
             <section className="painel-bloco">
               <h2>Previsto x realizado {todos ? "" : `em ${nomeDoMes(mes)}`}</h2>
               <div className="tabela-box">
@@ -215,6 +227,7 @@ function Agenda({ sp, mudar, tecnico }: {
                       <td>
                         {data(p.data_prevista)}
                         {p.status === "PROGRAMADA" && <small className="celula-sub">{textoDias(p.dias)}</small>}
+                        {p.data_original && <small className="celula-sub">era {data(p.data_original)}</small>}
                       </td>
                       <td>
                         {p.plano.titulo}
@@ -261,6 +274,34 @@ function Agenda({ sp, mudar, tecnico }: {
   );
 }
 
+/** Os números do período, somando as empresas. */
+function Totais({ resumo }: { resumo: PaginaPreventivas["resumo"] }) {
+  if (resumo.length === 0) return null;
+  const soma = (k: "previstas" | "realizadas" | "com_atraso" | "atrasadas" | "nao_realizadas" | "aguardando_ateste") =>
+    resumo.reduce((t, r) => t + r[k], 0);
+  const devidas = soma("realizadas") + soma("atrasadas") + soma("nao_realizadas");
+  const pct = devidas ? `${Math.round((100 * soma("realizadas")) / devidas)}%` : "—";
+  const cartoes: [string, string | number, string?][] = [
+    ["Previstas", soma("previstas")],
+    ["Realizadas", soma("realizadas"), soma("com_atraso") ? `${soma("com_atraso")} com atraso` : undefined],
+    ["Atrasadas", soma("atrasadas")],
+    ["Aguardando ateste", soma("aguardando_ateste")],
+    ["Cumprimento", pct, devidas ? `${soma("realizadas")} de ${devidas} já devidas` : "nada vencido ainda"],
+  ];
+  return (
+    <div className="totais-preventivas">
+      {cartoes.map(([rotulo, valor, sub]) => (
+        <div key={rotulo} className={`total-preventiva ${valor !== 0 && rotulo === "Atrasadas" ? "valor-critico"
+          : valor !== 0 && rotulo === "Aguardando ateste" ? "valor-atencao" : ""}`}>
+          <strong>{valor}</strong>
+          <span>{rotulo}</span>
+          {sub && <small>{sub}</small>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SeloPreventiva({ p }: { p: Preventiva }) {
   return (
     <span className="linha-badges">
@@ -268,6 +309,11 @@ function SeloPreventiva({ p }: { p: Preventiva }) {
       {p.status === "REALIZADA" && (
         <span className={`badge ${p.atestada_em ? "chamado-prazo-CUMPRIDO" : "chamado-prazo-VENCENDO"}`}>
           {p.atestada_em ? "Atestada" : "Aguardando ateste"}
+        </span>
+      )}
+      {p.nao_conformes > 0 && (
+        <span className="badge chamado-prazo-ATRASADO">
+          {p.nao_conformes === 1 ? "1 item não conforme" : `${p.nao_conformes} itens não conformes`}
         </span>
       )}
     </span>
@@ -307,7 +353,8 @@ function DadosPreventiva({ p }: { p: Preventiva }) {
       <dl className="dados dados-chamado">
         <Dado rotulo="Empresa" valor={p.empresa.nome} />
         <Dado rotulo="Periodicidade" valor={p.plano.periodicidade} />
-        <Dado rotulo="Data prevista" valor={data(p.data_prevista)} />
+        <Dado rotulo="Data prevista"
+          valor={data(p.data_prevista) + (p.data_original ? ` (no cronograma: ${data(p.data_original)})` : "")} />
         <Dado rotulo={`No prazo até (tolerância de ${p.plano.tolerancia_dias} dias)`} valor={data(p.limite)} />
         {p.plano.local && <Dado rotulo="Local / setor" valor={p.plano.local} />}
         {p.plano.equipamento && <Dado rotulo="Equipamento" valor={p.plano.equipamento} />}
@@ -322,6 +369,91 @@ function DadosPreventiva({ p }: { p: Preventiva }) {
   );
 }
 
+const RESULTADOS = Object.keys(ROTULO_ITEM) as ResultadoItem[];
+interface Resposta {
+  resultado: ResultadoItem | null;
+  obs: string;
+}
+
+/** Os itens que o técnico confere: C, NC, PC ou NA. O que não está conforme pede a explicação. */
+function Checklist({ itens, respostas, aoMudar }: {
+  itens: string[]; respostas: Resposta[]; aoMudar: (r: Resposta[]) => void;
+}) {
+  const mudar = (n: number, novo: Partial<Resposta>) => aoMudar(respostas.map((r, i) => (i === n ? { ...r, ...novo } : r)));
+  const respondidos = respostas.filter((r) => r.resultado).length;
+  return (
+    <div className="campo">
+      <div className="checklist-topo">
+        <span className="rotulo">Checklist * <small className="texto-suave">{respondidos} de {itens.length}</small></span>
+        {respondidos < itens.length && (
+          <button type="button" className="btn btn-fantasma btn-pequeno"
+            onClick={() => aoMudar(respostas.map((r) => (r.resultado ? r : { ...r, resultado: "C" })))}>
+            Marcar os que faltam como conformes
+          </button>
+        )}
+      </div>
+      <ol className="checklist">
+        {itens.map((item, n) => {
+          const r = respostas[n];
+          const falta = r.resultado === "NC" || r.resultado === "PC";
+          return (
+            <li key={item}>
+              <span className="checklist-item" id={`checklist-${n}`}>{item}</span>
+              <div className="checklist-opcoes" role="radiogroup" aria-labelledby={`checklist-${n}`}>
+                {RESULTADOS.map((k) => (
+                  <label key={k} className={r.resultado === k ? `ativa item-${k}` : ""} title={ROTULO_ITEM[k]}>
+                    <input type="radio" name={`checklist-${n}`} required checked={r.resultado === k}
+                      aria-label={ROTULO_ITEM[k]} onChange={() => mudar(n, { resultado: k })} />
+                    {k}
+                  </label>
+                ))}
+              </div>
+              {falta && (
+                <input className="input" required maxLength={500} placeholder="O que foi encontrado *"
+                  aria-label={`O que foi encontrado em: ${item}`} value={r.obs} onChange={(e) => mudar(n, { obs: e.target.value })} />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <small className="texto-suave">{RESULTADOS.map((k) => `${k} = ${ROTULO_ITEM[k].toLowerCase()}`).join(" · ")}</small>
+    </div>
+  );
+}
+
+const CLASSE_ITEM: Record<ResultadoItem, string> = {
+  C: "chamado-prazo-CUMPRIDO", NC: "chamado-prazo-ATRASADO", PC: "chamado-prazo-VENCENDO", NA: "prev-programada",
+};
+
+function ChecklistRespondido({ itens }: { itens: ItemChecklist[] }) {
+  return (
+    <ul className="checklist checklist-respondido">
+      {itens.map((i) => (
+        <li key={i.item}>
+          <span className="checklist-item">{i.item}</span>
+          <span className={`badge ${CLASSE_ITEM[i.resultado]}`}>{ROTULO_ITEM[i.resultado]}</span>
+          {i.obs && <small className="checklist-obs">{i.obs}</small>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Ordem de serviço para levar a campo ou, depois de feita, o comprovante. */
+function BotaoFicha({ p }: { p: Preventiva }) {
+  const avisar = useToast();
+  const baixar = useMutation({
+    mutationFn: () => baixarFichaPreventiva(p),
+    onSuccess: ({ blob, nome }) => salvarArquivo(blob, nome),
+    onError: (e) => avisar(e.message, "erro"),
+  });
+  return (
+    <Botao className="btn btn-fantasma" carregando={baixar.isPending} onClick={() => baixar.mutate()}>
+      <FileText size={16} /> {p.status === "PROGRAMADA" ? "Ordem de serviço (PDF)" : "Comprovante (PDF)"}
+    </Botao>
+  );
+}
+
 function ModalRealizar({ p, aoFechar }: { p: Preventiva; aoFechar: () => void }) {
   const avisar = useToast();
   const atualizar = useAtualizarPreventivas();
@@ -330,8 +462,15 @@ function ModalRealizar({ p, aoFechar }: { p: Preventiva; aoFechar: () => void })
   const [executor, setExecutor] = useState(papelNo("MANUTENCAO") === "TECNICO" ? usuario?.nome ?? "" : "");
   const [observacao, setObservacao] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
+  const itens = p.plano.itens ?? [];
+  const [respostas, setRespostas] = useState<Resposta[]>(() => itens.map(() => ({ resultado: null, obs: "" })));
   const salvar = useMutation({
-    mutationFn: () => realizarPreventiva(p.id, { realizada_em: dia, executor: executor.trim(), observacao: observacao.trim(), arquivo }),
+    mutationFn: () => realizarPreventiva(p.id, {
+      realizada_em: dia, executor: executor.trim(), observacao: observacao.trim(), arquivo,
+      checklist: itens.map((item, n) => ({
+        item, resultado: respostas[n].resultado as ResultadoItem, obs: respostas[n].obs.trim() || null,
+      })),
+    }),
     onSuccess: () => {
       atualizar();
       avisar(`Realização da ${p.codigo} registrada. Falta o ateste de quem fiscaliza.`);
@@ -351,11 +490,12 @@ function ModalRealizar({ p, aoFechar }: { p: Preventiva; aoFechar: () => void })
             {(id) => <input id={id} className="input" maxLength={120} value={executor} onChange={(e) => setExecutor(e.target.value)} />}
           </Campo>
         </div>
+        {itens.length > 0 && <Checklist itens={itens} respostas={respostas} aoMudar={setRespostas} />}
         <Campo rotulo="O que foi feito" dica="Resumo do serviço, pendências e recomendações.">
           {(id) => <textarea id={id} className="input" rows={3} maxLength={5000} value={observacao}
             onChange={(e) => setObservacao(e.target.value)} />}
         </Campo>
-        <SeletorArquivo arquivo={arquivo} aoEscolher={setArquivo} rotulo="Evidência: checklist, ordem de serviço ou relatório (opcional)" compacto />
+        <SeletorArquivo arquivo={arquivo} aoEscolher={setArquivo} rotulo="Evidência: foto, ordem de serviço assinada ou relatório (opcional)" compacto />
         {salvar.isError && <div className="alerta-erro">{salvar.error.message}</div>}
         <div className="acoes-form">
           <button type="button" className="btn btn-secundario" onClick={aoFechar}>Cancelar</button>
@@ -376,6 +516,7 @@ function Realizacao({ p }: { p: Preventiva }) {
           valor={`${p.registrada_por?.nome ?? "—"}${p.registrada_em ? ` · ${dataHora(p.registrada_em)}` : ""}`} />
       </dl>
       {p.observacao && <p className="texto-livre">{p.observacao}</p>}
+      {p.checklist && <ChecklistRespondido itens={p.checklist} />}
       <Evidencia p={p} />
     </>
   );
@@ -421,6 +562,8 @@ function ModalDetalhes({ p, aoFechar, aoPedir }: {
   const avisar = useToast();
   const atualizar = useAtualizarPreventivas();
   const [motivo, setMotivo] = useState<string | null>(null);
+  const [novaData, setNovaData] = useState<string | null>(null);
+  const [porque, setPorque] = useState("");
   const aoConcluir = (texto: string) => () => {
     atualizar();
     avisar(texto);
@@ -434,7 +577,11 @@ function ModalDetalhes({ p, aoFechar, aoPedir }: {
     mutationFn: () => reabrirPreventiva(p.id),
     onSuccess: aoConcluir(`Registro da ${p.codigo} desfeito.`),
   });
-  const erro = naoRealizada.error ?? reabrir.error;
+  const reagendar = useMutation({
+    mutationFn: () => reagendarPreventiva(p.id, { data: novaData ?? "", motivo: porque.trim() }),
+    onSuccess: aoConcluir(`Preventiva ${p.codigo} reagendada.`),
+  });
+  const erro = naoRealizada.error ?? reabrir.error ?? reagendar.error;
   return (
     <Modal titulo={`${p.codigo} · ${p.plano.titulo}`} aoFechar={aoFechar}>
       <div className="formulario">
@@ -462,6 +609,24 @@ function ModalDetalhes({ p, aoFechar, aoPedir }: {
             </small>
           </>
         )}
+        {p.reagendamento && (
+          <>
+            <h3 className="titulo-descricao">Mudança de data</h3>
+            <p className="texto-livre">{p.reagendamento}</p>
+          </>
+        )}
+        {novaData !== null && (
+          <>
+            <Campo rotulo="Nova data *" dica="Só esta preventiva muda; as próximas seguem o cronograma.">
+              {(id) => <input id={id} className="input" type="date" autoFocus required min={hojeIso()} value={novaData}
+                onChange={(e) => setNovaData(e.target.value)} />}
+            </Campo>
+            <Campo rotulo="Motivo da mudança *">
+              {(id) => <input id={id} className="input" maxLength={500} value={porque} onChange={(e) => setPorque(e.target.value)}
+                placeholder="Ex.: feriado, sala em uso, técnico indisponível" />}
+            </Campo>
+          </>
+        )}
         {motivo !== null && (
           <Campo rotulo="Motivo de não ter sido realizada *">
             {(id) => <textarea id={id} className="input" rows={2} autoFocus minLength={3} maxLength={2000} value={motivo}
@@ -471,13 +636,25 @@ function ModalDetalhes({ p, aoFechar, aoPedir }: {
         {erro && <div className="alerta-erro">{erro.message}</div>}
         <div className="acoes-form">
           <button type="button" className="btn btn-secundario" onClick={aoFechar}>Fechar</button>
+          <BotaoFicha p={p} />
+          {p.pode_reagendar && motivo === null && (novaData === null ? (
+            <button type="button" className="btn btn-fantasma"
+              onClick={() => setNovaData(p.data_prevista < hojeIso() ? hojeIso() : p.data_prevista)}>
+              <CalendarClock size={16} /> Reagendar
+            </button>
+          ) : (
+            <Botao carregando={reagendar.isPending}
+              disabled={!novaData || novaData === p.data_prevista || porque.trim().length < 3} onClick={() => reagendar.mutate()}>
+              Confirmar nova data
+            </Botao>
+          ))}
           {p.pode_reabrir && (
             <Botao className="btn btn-fantasma" carregando={reabrir.isPending}
               onClick={() => window.confirm("Desfazer o registro desta preventiva? A evidência anexada é apagada.") && reabrir.mutate()}>
               <RotateCcw size={16} /> Desfazer registro
             </Botao>
           )}
-          {p.pode_nao_realizar && (motivo === null ? (
+          {p.pode_nao_realizar && novaData === null && (motivo === null ? (
             <button type="button" className="btn btn-fantasma btn-perigo" onClick={() => setMotivo("")}>
               <XCircle size={16} /> Não foi realizada
             </button>
@@ -492,7 +669,7 @@ function ModalDetalhes({ p, aoFechar, aoPedir }: {
               <BadgeCheck size={16} /> Atestar
             </button>
           )}
-          {p.pode_realizar && motivo === null && (
+          {p.pode_realizar && motivo === null && novaData === null && (
             <button type="button" className="btn btn-primario" onClick={() => aoPedir("realizar")}>
               <ClipboardCheck size={16} /> Registrar realização
             </button>
@@ -557,7 +734,9 @@ function Planos({ admin }: { admin: boolean }) {
                 <td>{p.empresa.nome}</td>
                 <td>
                   {p.periodicidade}
-                  <small className="celula-sub">tolerância de {p.tolerancia_dias} dias</small>
+                  <small className="celula-sub">
+                    tolerância de {p.tolerancia_dias} dias{p.itens ? ` · checklist de ${p.itens.length} itens` : " · sem checklist"}
+                  </small>
                 </td>
                 <td>{p.proxima ? data(p.proxima) : "—"}</td>
                 <td className="num">{p.realizadas} / {p.previstas}</td>
@@ -600,18 +779,34 @@ function ModalPlano({ plano, aoFechar }: { plano: PlanoPreventiva | null; aoFech
   const [intervalo, setIntervalo] = useState(plano?.intervalo ?? 1);
   const [unidade, setUnidade] = useState<UnidadePeriodo>(plano?.unidade ?? "MESES");
   // Ao editar, a data é a da próxima preventiva: as datas futuras são refeitas a partir dela
-  const [inicio, setInicio] = useState(plano ? plano.proxima ?? plano.inicio : hojeIso());
+  const inicioAntes = plano ? plano.proxima ?? plano.inicio : hojeIso();
+  const [inicio, setInicio] = useState(inicioAntes);
+  const [itens, setItens] = useState((plano?.itens ?? []).join("\n"));
+  const [diaUtil, setDiaUtil] = useState(plano?.dia_util ?? false);
+  const modelos = useQuery({ queryKey: ["modelos-preventiva"], queryFn: modelosPreventiva, enabled: !plano, staleTime: Infinity });
+
+  function usarModelo(m: ModeloPlano) {
+    setTitulo(m.titulo);
+    setDescricao(m.descricao);
+    setEquipamento(m.equipamento ?? "");
+    setIntervalo(m.intervalo);
+    setUnidade(m.unidade);
+    setTolerancia(m.tolerancia_dias);
+    setItens(m.itens.join("\n"));
+  }
   const [tolerancia, setTolerancia] = useState(plano?.tolerancia_dias ?? 5);
   const [ativo, setAtivo] = useState(plano?.ativo ?? true);
   const salvar = useMutation({
     mutationFn: () => {
       const dados = {
         titulo: titulo.trim(), descricao: descricao.trim() || null, local: local.trim() || null,
-        equipamento: equipamento.trim() || null, intervalo, unidade, inicio, tolerancia_dias: tolerancia,
+        equipamento: equipamento.trim() || null, intervalo, unidade, tolerancia_dias: tolerancia,
+        itens: itens.split("\n").map((i) => i.trim()).filter(Boolean), dia_util: diaUtil,
       };
-      return plano
-        ? atualizarPlanoPreventiva(plano.id, { ...dados, ativo })
-        : criarPlanoPreventiva({ ...dados, empresa_id: Number(empresaId) });
+      if (!plano) return criarPlanoPreventiva({ ...dados, inicio, empresa_id: Number(empresaId) });
+      // A data só vai se a agenda mudou: reenviar a próxima faria um plano do dia 31 virar dia 28 depois de fevereiro
+      const mudouAgenda = inicio !== inicioAntes || intervalo !== plano.intervalo || unidade !== plano.unidade;
+      return atualizarPlanoPreventiva(plano.id, { ...dados, ativo, ...(mudouAgenda ? { inicio } : {}) });
     },
     onSuccess: (p) => {
       atualizar();
@@ -622,6 +817,24 @@ function ModalPlano({ plano, aoFechar }: { plano: PlanoPreventiva | null; aoFech
   return (
     <Modal titulo={plano ? `Editar plano · ${plano.titulo}` : "Novo plano de preventiva"} aoFechar={aoFechar}>
       <form className="formulario" onSubmit={(e: FormEvent) => { e.preventDefault(); salvar.mutate(); }}>
+        {!plano && modelos.data && (
+          <Campo rotulo="Começar de um modelo" dica="Preenche a rotina, o período e o checklist. Ajuste conforme o contrato e o manual do equipamento.">
+            {(id) => (
+              <select id={id} className="input" defaultValue=""
+                onChange={(e) => {
+                  const m = modelos.data.find((x) => x.codigo === e.target.value);
+                  if (m) usarModelo(m);
+                }}>
+                <option value="">Em branco</option>
+                {[...new Set(modelos.data.map((m) => m.area))].map((area) => (
+                  <optgroup key={area} label={area}>
+                    {modelos.data.filter((m) => m.area === area).map((m) => <option key={m.codigo} value={m.codigo}>{m.titulo}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            )}
+          </Campo>
+        )}
         <div className="grade-2">
           <Campo rotulo="Empresa técnica *">
             {(id) => plano ? <input id={id} className="input" value={plano.empresa.nome} disabled /> : (
@@ -646,10 +859,14 @@ function ModalPlano({ plano, aoFechar }: { plano: PlanoPreventiva | null; aoFech
           {(id) => <textarea id={id} className="input" rows={3} maxLength={5000} value={descricao}
             onChange={(e) => setDescricao(e.target.value)} />}
         </Campo>
+        <Campo rotulo="Checklist (um item por linha)"
+          dica="O técnico responde cada item ao registrar. Mudar aqui vale para as próximas; as já registradas não mudam.">
+          {(id) => <textarea id={id} className="input" rows={5} value={itens} onChange={(e) => setItens(e.target.value)} />}
+        </Campo>
         <div className="grade-2">
           <Campo rotulo="Repetir a cada *">
             {(id) => (
-              <div className="grupo">
+              <div className="grupo grupo-periodo">
                 <input id={id} className="input input-curto" type="number" required min={1} max={120} value={intervalo}
                   onChange={(e) => setIntervalo(Number(e.target.value))} />
                 <select className="input" aria-label="Unidade do período" value={unidade}
@@ -668,6 +885,10 @@ function ModalPlano({ plano, aoFechar }: { plano: PlanoPreventiva | null; aoFech
               onChange={(e) => setTolerancia(Number(e.target.value))} />}
           </Campo>
         </div>
+        <label className="checkbox">
+          <input type="checkbox" checked={diaUtil} onChange={(e) => setDiaUtil(e.target.checked)} />
+          Só em dia útil (a que cair no fim de semana passa para a segunda-feira)
+        </label>
         {plano && (
           <label className="checkbox">
             <input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} />

@@ -2,14 +2,29 @@
 
 from datetime import date, datetime
 
-from pydantic import Field
+from typing import Annotated
+
+from pydantic import AfterValidator, Field
 
 from app.models import StatusPreventiva, UnidadePeriodo
 from app.schemas import Esquema
 from app.schemas_manutencao import EmpresaResumo, PessoaOut
-from app.services.preventivas import SituacaoPreventiva
+from app.services.preventivas import ResultadoItem, SituacaoPreventiva
 
 # ---------- planos ----------
+
+
+def _limpar_itens(itens: list[str] | None) -> list[str] | None:
+    """Sem linhas em branco nem repetidas, na ordem."""
+    limpos = list(dict.fromkeys(i.strip() for i in itens or [] if i.strip()))
+    if any(len(i) > 200 for i in limpos):
+        raise ValueError("Cada item do checklist pode ter até 200 letras")
+    if len(limpos) > 60:
+        raise ValueError("O checklist pode ter até 60 itens")
+    return limpos or None
+
+
+Itens = Annotated[list[str] | None, AfterValidator(_limpar_itens)]
 
 
 class PlanoCriar(Esquema):
@@ -22,6 +37,8 @@ class PlanoCriar(Esquema):
     unidade: UnidadePeriodo
     inicio: date = Field(description="Data da primeira preventiva")
     tolerancia_dias: int = Field(default=5, ge=0, le=60)
+    itens: Itens = Field(default=None, description="Checklist: o que conferir em cada preventiva")
+    dia_util: bool = Field(default=False, description="Sábado e domingo passam para a segunda-feira")
 
 
 class PlanoAtualizar(Esquema):
@@ -33,6 +50,8 @@ class PlanoAtualizar(Esquema):
     unidade: UnidadePeriodo | None = None
     inicio: date | None = Field(default=None, description="Próxima data, quando a periodicidade muda")
     tolerancia_dias: int | None = Field(default=None, ge=0, le=60)
+    itens: Itens = None
+    dia_util: bool | None = None
     ativo: bool | None = None
 
 
@@ -48,6 +67,8 @@ class PlanoOut(Esquema):
     periodicidade: str = ""  # "mensal", "a cada 45 dias"…
     inicio: date
     tolerancia_dias: int
+    itens: list[str] | None = None
+    dia_util: bool = False
     ativo: bool
     proxima: date | None = None  # próxima preventiva ainda programada
     previstas: int = 0  # as que já deveriam ter sido feitas, mais as já registradas
@@ -65,7 +86,14 @@ class PlanoRef(Esquema):
     local: str | None
     equipamento: str | None
     tolerancia_dias: int
+    itens: list[str] | None = None
     periodicidade: str = ""
+
+
+class ItemChecklist(Esquema):
+    item: str = Field(min_length=1, max_length=200)
+    resultado: ResultadoItem
+    obs: str | None = Field(default=None, max_length=500)
 
 
 class PreventivaOut(Esquema):
@@ -74,6 +102,8 @@ class PreventivaOut(Esquema):
     plano: PlanoRef
     empresa: EmpresaResumo
     data_prevista: date
+    data_original: date | None  # a do cronograma, se foi reagendada
+    reagendamento: str | None  # histórico das mudanças de data
     limite: date  # último dia para contar como feita no prazo
     status: StatusPreventiva
     situacao: SituacaoPreventiva
@@ -81,6 +111,8 @@ class PreventivaOut(Esquema):
     realizada_em: date | None
     executor: str | None
     observacao: str | None
+    checklist: list[ItemChecklist] | None
+    nao_conformes: int  # itens não conformes ou parcialmente conformes
     registrada_em: datetime | None
     registrada_por: PessoaOut | None
     arquivo_nome: str | None
@@ -95,6 +127,7 @@ class PreventivaOut(Esquema):
     pode_atestar: bool = False
     pode_nao_realizar: bool = False
     pode_reabrir: bool = False
+    pode_reagendar: bool = False
 
 
 class ResumoPreventivas(Esquema):
@@ -125,6 +158,48 @@ class Ateste(Esquema):
 
 class MotivoPreventiva(Esquema):
     motivo: str = Field(min_length=3, max_length=2000)
+
+
+class Reagendar(Esquema):
+    data: date
+    motivo: str = Field(min_length=3, max_length=500)
+
+
+# ---------- cronograma do ano ----------
+
+
+class DataCronograma(Esquema):
+    data: date
+    preventiva_id: int | None  # nulo: data calculada, ainda não gravada
+    situacao: SituacaoPreventiva | None
+
+
+class LinhaCronograma(Esquema):
+    plano: PlanoRef
+    empresa: EmpresaResumo
+    ativo: bool
+    meses: list[list[DataCronograma]]  # 12 posições, janeiro a dezembro
+    total: int
+    realizadas: int
+
+
+class Cronograma(Esquema):
+    ano: int
+    linhas: list[LinhaCronograma]
+
+
+class ModeloPlano(Esquema):
+    """Sugestão para criar um plano: preenche o formulário, que continua editável."""
+
+    codigo: str
+    area: str
+    titulo: str
+    descricao: str
+    equipamento: str | None
+    intervalo: int
+    unidade: UnidadePeriodo
+    tolerancia_dias: int
+    itens: list[str]
 
 
 # ---------- avisos internos ----------

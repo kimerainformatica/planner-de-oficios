@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import {
-  CalendarClock, ChevronDown, ChevronUp, ClipboardList, Download, FileUp, PencilLine, Plus, Stethoscope, X,
+  CalendarClock, ChevronDown, ChevronUp, ClipboardList, Download, FileUp, History, PencilLine, Plus, Stethoscope, X,
 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
@@ -8,11 +8,13 @@ import {
   responderChamado, type RelatorioForm,
 } from "../../api/endpoints";
 import { SeletorArquivo } from "../../components/SeletorArquivo";
+import { useAuth } from "../../auth/AuthContext";
 import { useToast } from "../../components/Toast";
 import { Botao, Campo } from "../../components/ui";
 import type { ChamadoDetalhe as Detalhe, Interacao, RelatorioTecnico, SituacaoEquipamento } from "../../types";
 import { salvarArquivo } from "../../utils/arquivo";
 import { dataHora, tamanho } from "../../utils/formato";
+import { useRascunho } from "../../utils/rascunho";
 import { agoraLocal, horas, paraInputLocal, ROTULO_EQUIPAMENTO, ROTULO_PAPEL_MANUTENCAO } from "../../utils/manutencao";
 import { Dado } from "../oficio/Dados";
 
@@ -20,9 +22,20 @@ type Modo = "externo" | "sistema";
 type CamposRelatorio = Omit<RelatorioForm, "atendido_em">;
 
 const RELATORIO_VAZIO: CamposRelatorio = {
-  equipamento: null, identificacao: null, diagnostico: "", causa: null, servico_executado: null, pecas: null,
+  termino_em: null, equipamento: null, identificacao: null, diagnostico: "", causa: null, servico_executado: null, pecas: null,
   situacao_equipamento: "NAO_SE_APLICA", recomendacoes: null,
 };
+
+interface Rascunho {
+  modo: Modo;
+  quando: string;
+  resumo: string;
+  rel: CamposRelatorio;
+}
+
+/** Nada que valha guardar: só a data, o equipamento e o que já veio preenchido. */
+const semConteudo = ({ resumo, rel }: Rascunho) =>
+  ![resumo, rel.diagnostico, rel.causa, rel.servico_executado, rel.pecas, rel.recomendacoes].some((t) => t?.trim());
 
 const ehTecnico = (i: Interacao) => i.tipo === "DIAGNOSTICO" || i.tipo === "RELATORIO";
 
@@ -92,30 +105,50 @@ function NovoRegistro({ chamado, complemento = false, aoSalvar }: {
   chamado: Detalhe; complemento?: boolean; aoSalvar: (c: Detalhe) => void;
 }) {
   const avisar = useToast();
-  const [modo, setModo] = useState<Modo>("externo");
-  const [quando, setQuando] = useState(agoraLocal());
-  const [resumo, setResumo] = useState("");
+  const { usuario } = useAuth();
+  // No complemento, o equipamento já vem do último relatório do chamado
+  const anterior = [...chamado.interacoes].reverse().find((i) => i.relatorio)?.relatorio;
+  const { valor: form, setValor: setForm, recuperado, limpar } = useRascunho<Rascunho>(
+    `diagnostico-${usuario?.id}-${chamado.id}${complemento ? "-complemento" : ""}`,
+    {
+      modo: "externo", quando: agoraLocal(), resumo: "",
+      rel: {
+        ...RELATORIO_VAZIO, equipamento: anterior?.equipamento ?? chamado.equipamento,
+        identificacao: anterior?.identificacao ?? null,
+      },
+    },
+    semConteudo,
+  );
+  const { modo, quando, resumo, rel } = form;
+  const mudar = (novo: Partial<Rascunho>) => setForm((f) => ({ ...f, ...novo }));
   const [arquivo, setArquivo] = useState<File | null>(null);
-  const [rel, setRel] = useState<CamposRelatorio>({ ...RELATORIO_VAZIO, equipamento: chamado.equipamento });
   const minimo = paraInputLocal(complemento && chamado.diagnosticado_em ? chamado.diagnosticado_em : chamado.aberto_em);
 
   const salvar = useMutation({
     mutationFn: async () => {
       if (modo === "externo") {
-        return responderChamado(chamado.id, { diagnostico: true, diagnosticado_em: quando, texto: resumo.trim(), arquivo });
+        const c = await responderChamado(chamado.id, {
+          diagnostico: true, diagnosticado_em: quando, texto: resumo.trim(), arquivo,
+        });
+        return { c, falha: null };
       }
       const c = await criarRelatorio(chamado.id, { ...rel, diagnostico: rel.diagnostico.trim(), atendido_em: quando });
-      if (!arquivo) return c;
-      // Interligado: o arquivo da empresa fica no mesmo registro do relatório do sistema
+      if (!arquivo) return { c, falha: null };
+      // Interligado: o arquivo da empresa fica no mesmo registro do relatório do sistema. Se só o arquivo falhar, o
+      // relatório já está salvo: enviar de novo criaria outro igual
       const novo = [...c.interacoes].reverse().find((i) => i.tipo === "RELATORIO");
-      return novo ? anexarRelatorioExterno(novo.id, arquivo) : c;
+      try {
+        return { c: novo ? await anexarRelatorioExterno(novo.id, arquivo) : c, falha: null };
+      } catch (e) {
+        return { c, falha: e instanceof Error ? e.message : "falha no envio" };
+      }
     },
-    onSuccess: (c) => {
-      aoSalvar(c);
-      avisar(complemento ? "Complemento registrado." : "Diagnóstico registrado. O prazo do chamado foi encerrado.");
-      setResumo("");
+    onSuccess: ({ c, falha }) => {
+      limpar();
       setArquivo(null);
-      setRel({ ...RELATORIO_VAZIO, equipamento: chamado.equipamento });
+      aoSalvar(c);
+      if (falha) avisar(`O relatório foi salvo, mas o arquivo não: ${falha} Anexe-o pelo botão Editar do registro.`, "erro");
+      else avisar(complemento ? "Complemento registrado." : "Diagnóstico registrado. O prazo do chamado foi encerrado.");
     },
   });
 
@@ -128,10 +161,10 @@ function NovoRegistro({ chamado, complemento = false, aoSalvar }: {
   return (
     <form className="formulario form-diagnostico" onSubmit={enviar}>
       <div className="alternador" role="group" aria-label="Como registrar">
-        <button type="button" className={modo === "externo" ? "ativo" : ""} onClick={() => setModo("externo")}>
+        <button type="button" className={modo === "externo" ? "ativo" : ""} onClick={() => mudar({ modo: "externo" })}>
           <FileUp size={15} /> Relatório externo
         </button>
-        <button type="button" className={modo === "sistema" ? "ativo" : ""} onClick={() => setModo("sistema")}>
+        <button type="button" className={modo === "sistema" ? "ativo" : ""} onClick={() => mudar({ modo: "sistema" })}>
           <ClipboardList size={15} /> Relatório no modelo do sistema
         </button>
       </div>
@@ -141,25 +174,34 @@ function NovoRegistro({ chamado, complemento = false, aoSalvar }: {
           : "Preencha o relatório no modelo do sistema (gera PDF). Se a empresa também emitiu um relatório próprio, anexe junto."}
       </p>
 
-      <Campo rotulo={modo === "externo" ? "Data e hora do diagnóstico *" : "Data e hora do atendimento *"}
-        dica={complemento
-          ? "Não pode ser anterior ao diagnóstico."
-          : "Quando o técnico diagnosticou o problema, não a hora deste registro. É ela que conta para o prazo."}>
-        {(id) => <input id={id} className="input input-data-hora" type="datetime-local" required min={minimo}
-          max={agoraLocal()} value={quando} onChange={(e) => setQuando(e.target.value)} />}
-      </Campo>
+      {recuperado && (
+        <div className="aviso-rascunho">
+          <History size={15} aria-hidden /> Recuperamos o que você tinha digitado antes.
+          <button type="button" className="btn btn-fantasma btn-pequeno" onClick={limpar}>Começar do zero</button>
+        </div>
+      )}
+      <div className="grade-2">
+        <Campo rotulo={modo === "externo" ? "Data e hora do diagnóstico *" : "Início do atendimento *"}
+          dica={complemento
+            ? "Não pode ser anterior ao diagnóstico."
+            : "Quando o técnico diagnosticou o problema, não a hora deste registro. É ela que conta para o prazo."}>
+          {(id) => <input id={id} className="input input-data-hora" type="datetime-local" required min={minimo}
+            max={agoraLocal()} value={quando} onChange={(e) => mudar({ quando: e.target.value })} />}
+        </Campo>
+        {modo === "sistema" && <CampoTermino inicio={quando} rel={rel} aoMudar={(r) => mudar({ rel: r })} />}
+      </div>
 
       {modo === "externo" ? (
         <>
           <SeletorArquivo arquivo={arquivo} aoEscolher={setArquivo} rotulo="Relatório externo da empresa *" />
           <Campo rotulo="Resumo do diagnóstico" dica="Opcional. Ex.: válvula de segurança travada; troca necessária.">
             {(id) => <textarea id={id} className="input" rows={2} maxLength={10000} value={resumo}
-              onChange={(e) => setResumo(e.target.value)} />}
+              onChange={(e) => mudar({ resumo: e.target.value })} />}
           </Campo>
         </>
       ) : (
         <>
-          <CamposDoRelatorio valor={rel} aoMudar={setRel} />
+          <CamposDoRelatorio valor={rel} aoMudar={(r) => mudar({ rel: r })} />
           <SeletorArquivo arquivo={arquivo} aoEscolher={setArquivo} rotulo="Anexar também o relatório externo (opcional)" compacto />
         </>
       )}
@@ -174,24 +216,53 @@ function NovoRegistro({ chamado, complemento = false, aoSalvar }: {
   );
 }
 
+function CampoTermino({ inicio, rel, aoMudar }: {
+  inicio: string; rel: CamposRelatorio; aoMudar: (v: CamposRelatorio) => void;
+}) {
+  return (
+    <Campo rotulo="Término do atendimento" dica="Opcional. Com ele, o relatório mostra a duração do serviço.">
+      {(id) => <input id={id} className="input input-data-hora" type="datetime-local" min={inicio} max={agoraLocal()}
+        value={rel.termino_em ?? ""} onChange={(e) => aoMudar({ ...rel, termino_em: e.target.value || null })} />}
+    </Campo>
+  );
+}
+
+/** O relatório em três passos: o que o técnico encontrou, o que fez e como o equipamento ficou. */
 function CamposDoRelatorio({ valor, aoMudar }: { valor: CamposRelatorio; aoMudar: (v: CamposRelatorio) => void }) {
   const texto = (k: keyof CamposRelatorio) => (e: { target: { value: string } }) =>
     aoMudar({ ...valor, [k]: e.target.value || null });
-  const area = (k: keyof CamposRelatorio, rotulo: string, linhas: number, max: number): ReactNode => (
-    <Campo rotulo={rotulo}>
+  const area = (k: keyof CamposRelatorio, rotulo: string, linhas: number, max: number, dica?: string): ReactNode => (
+    <Campo rotulo={rotulo} dica={dica}>
       {(id) => <textarea id={id} className="input" rows={linhas} maxLength={max} value={(valor[k] as string | null) ?? ""}
         onChange={texto(k)} />}
     </Campo>
   );
   return (
     <>
-      <div className="grade-2">
-        <Campo rotulo="Equipamento">
-          {(id) => <input id={id} className="input" maxLength={120} value={valor.equipamento ?? ""} onChange={texto("equipamento")} />}
+      <fieldset className="passo-relatorio">
+        <legend>1. O que foi encontrado</legend>
+        <div className="grade-2">
+          <Campo rotulo="Equipamento">
+            {(id) => <input id={id} className="input" maxLength={120} value={valor.equipamento ?? ""} onChange={texto("equipamento")} />}
+          </Campo>
+          <Campo rotulo="Patrimônio / nº de série">
+            {(id) => <input id={id} className="input" maxLength={120} value={valor.identificacao ?? ""} onChange={texto("identificacao")} />}
+          </Campo>
+        </div>
+        <Campo rotulo="Diagnóstico *">
+          {(id) => <textarea id={id} className="input" rows={3} required minLength={5} maxLength={10000}
+            value={valor.diagnostico} onChange={(e) => aoMudar({ ...valor, diagnostico: e.target.value })} />}
         </Campo>
-        <Campo rotulo="Patrimônio / nº de série">
-          {(id) => <input id={id} className="input" maxLength={120} value={valor.identificacao ?? ""} onChange={texto("identificacao")} />}
-        </Campo>
+        {area("causa", "Causa provável", 2, 5000)}
+      </fieldset>
+
+      <fieldset className="passo-relatorio">
+        <legend>2. O que foi feito</legend>
+        {area("servico_executado", "Serviço executado", 3, 10000, "Uma linha para cada etapa. Vem preenchido na hora de concluir o chamado.")}
+        {area("pecas", "Peças e materiais", 2, 5000, "O que foi trocado ou usado, com a quantidade.")}
+      </fieldset>
+      <fieldset className="passo-relatorio">
+        <legend>3. Como ficou</legend>
         <Campo rotulo="Situação do equipamento">
           {(id) => (
             <select id={id} className="input" value={valor.situacao_equipamento}
@@ -200,15 +271,8 @@ function CamposDoRelatorio({ valor, aoMudar }: { valor: CamposRelatorio; aoMudar
             </select>
           )}
         </Campo>
-      </div>
-      <Campo rotulo="Diagnóstico *">
-        {(id) => <textarea id={id} className="input" rows={3} required minLength={5} maxLength={10000}
-          value={valor.diagnostico} onChange={(e) => aoMudar({ ...valor, diagnostico: e.target.value })} />}
-      </Campo>
-      {area("causa", "Causa provável", 2, 5000)}
-      {area("servico_executado", "Serviço executado", 3, 10000)}
-      {area("pecas", "Peças e materiais", 2, 5000)}
-      {area("recomendacoes", "Recomendações", 2, 5000)}
+        {area("recomendacoes", "Recomendações", 2, 5000)}
+      </fieldset>
     </>
   );
 }
@@ -274,7 +338,7 @@ function CartaoRegistro({ chamado, i, principal = false, aoSalvar }: {
 
 function camposDe(r: RelatorioTecnico): CamposRelatorio {
   return {
-    equipamento: r.equipamento, identificacao: r.identificacao, diagnostico: r.diagnostico, causa: r.causa,
+    termino_em: r.termino_em && paraInputLocal(r.termino_em), equipamento: r.equipamento, identificacao: r.identificacao, diagnostico: r.diagnostico, causa: r.causa,
     servico_executado: r.servico_executado, pecas: r.pecas, situacao_equipamento: r.situacao_equipamento,
     recomendacoes: r.recomendacoes,
   };
@@ -324,7 +388,7 @@ function EditarRegistro({ chamado, i, aoFechar, aoSalvar }: {
 
   return (
     <form className="formulario form-diagnostico" onSubmit={(e) => { e.preventDefault(); salvar.mutate(); }}>
-      <Campo rotulo={i.relatorio ? "Data e hora do atendimento *" : "Data e hora do diagnóstico *"}
+      <Campo rotulo={i.relatorio ? "Início do atendimento *" : "Data e hora do diagnóstico *"}
         dica={principal
           ? `É a data do diagnóstico do chamado: o prazo${chamado.concluido_em ? " e o tempo de solução são recalculados" : " é recalculado"}.`
           : "Não pode ser anterior ao diagnóstico."}>
@@ -333,7 +397,10 @@ function EditarRegistro({ chamado, i, aoFechar, aoSalvar }: {
           value={quando} onChange={(e) => setQuando(e.target.value)} />}
       </Campo>
       {rel ? (
-        <CamposDoRelatorio valor={rel} aoMudar={setRel} />
+        <>
+          <CampoTermino inicio={quando} rel={rel} aoMudar={setRel} />
+          <CamposDoRelatorio valor={rel} aoMudar={setRel} />
+        </>
       ) : (
         <Campo rotulo="Resumo do diagnóstico">
           {(id) => <textarea id={id} className="input" rows={3} maxLength={10000} value={resumo}
@@ -402,10 +469,14 @@ export function VisaoRelatorio({ r }: { r: RelatorioTecnico }) {
     <div className="relatorio-visao">
       <dl className="dados dados-chamado">
         <Dado rotulo="Técnico" valor={`${r.tecnico?.nome ?? "—"} · ${r.empresa.nome}`} />
-        <Dado rotulo="Atendido em" valor={dataHora(r.atendido_em)} />
-        <Dado rotulo="Equipamento" valor={r.equipamento ?? "—"} />
-        <Dado rotulo="Patrimônio / nº de série" valor={r.identificacao ?? "—"} />
-        <Dado rotulo="Situação do equipamento" valor={ROTULO_EQUIPAMENTO[r.situacao_equipamento]} />
+        <Dado rotulo="Atendimento" valor={r.termino_em
+          ? `${dataHora(r.atendido_em)} até ${dataHora(r.termino_em)} (${horas((Date.parse(r.termino_em) - Date.parse(r.atendido_em)) / 3_600_000)})`
+          : dataHora(r.atendido_em)} />
+        {r.equipamento && <Dado rotulo="Equipamento" valor={r.equipamento} />}
+        {r.identificacao && <Dado rotulo="Patrimônio / nº de série" valor={r.identificacao} />}
+        {r.situacao_equipamento !== "NAO_SE_APLICA" && (
+          <Dado rotulo="Situação do equipamento" valor={ROTULO_EQUIPAMENTO[r.situacao_equipamento]} />
+        )}
       </dl>
       {blocos.filter(([, v]) => v).map(([t, v]) => (
         <div key={t}>
