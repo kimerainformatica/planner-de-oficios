@@ -324,8 +324,8 @@ def abrir_chamado(dados: ChamadoCriar, db: DbDep, usuario: UsuarioDep, settings:
     )
     db.add(chamado)
     regras.registrar(db, chamado, usuario, TipoInteracao.ABERTURA, agora,
-                     f"Chamado aberto para {empresa.nome}. Prazo para o diagnóstico: {regras.texto_horas(empresa.prazo_horas)} "
-                     f"corridas, até {chamado.prazo_em:%d/%m/%Y %H:%M}.")
+                     f"Chamado aberto para {empresa.nome}. Prazo para o diagnóstico: "
+                     f"{regras.texto_prazo_horas(empresa.prazo_horas)}, em tempo corrido, até {chamado.prazo_em:%d/%m/%Y %H:%M}.")
     db.commit()
     return _detalhe(chamado, usuario, agora, settings)
 

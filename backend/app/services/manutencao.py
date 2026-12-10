@@ -69,12 +69,23 @@ def pode_desvincular(usuario: Usuario, oficio: Oficio) -> bool:
 
 
 def texto_horas(h: float) -> str:
-    """6.5 → "6 h 30 min"; 0.25 → "15 min"."""
+    """Duração em dias, horas e minutos: 6.5 → "6 h 30 min"; 26 → "1 dia 2 h"; 72 → "3 dias"."""
     total = round(abs(h) * 60)
-    hh, mm = divmod(total, 60)
-    if hh == 0:
-        return f"{mm} min"
-    return f"{hh} h {mm} min" if mm else f"{hh} h"
+    dias, resto = divmod(total, 24 * 60)
+    hh, mm = divmod(resto, 60)
+    partes = []
+    if dias:
+        partes.append("1 dia" if dias == 1 else f"{dias} dias")
+    if hh:
+        partes.append(f"{hh} h")
+    if mm or not total:
+        partes.append(f"{mm} min")
+    return " ".join(partes)
+
+
+def texto_prazo_horas(h: int) -> str:
+    """Prazo definido em horas: 12 → "12 h"; 24 → "1 dia (24 h)"."""
+    return f"{h} h" if h < 24 else f"{texto_horas(h)} ({h} h)"
 
 
 def semear_empresas(db: Session) -> None:

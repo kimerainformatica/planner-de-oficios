@@ -16,7 +16,7 @@ import { Botao, Campo, Carregando, ErroBox, Modal, StatusBadge } from "../../com
 import type { AnexoOficio, ChamadoDetalhe as Detalhe, Destinatario, Interacao, OficioVinculado } from "../../types";
 import { salvarArquivo } from "../../utils/arquivo";
 import { data, dataHora, hojeIso, ROTULO_DESTINATARIO, tamanho } from "../../utils/formato";
-import { CLASSE_RESULTADO, horas, ROTULO_INTERACAO, ROTULO_PAPEL_MANUTENCAO, ROTULO_RESULTADO } from "../../utils/manutencao";
+import { CLASSE_RESULTADO, horas, prazoHoras, ROTULO_INTERACAO, ROTULO_PAPEL_MANUTENCAO, ROTULO_RESULTADO } from "../../utils/manutencao";
 import { Dado } from "../oficio/Dados";
 import { BadgePrazo, BadgeStatusChamado } from "./comum";
 import { BotaoAtendimento, ModalConcluir, SecaoConclusao } from "./Conclusao";
@@ -101,7 +101,7 @@ export function ChamadoDetalhe() {
           <Dado rotulo="Equipamento" valor={c.equipamento ?? "—"} />
           <Dado rotulo="Problema ocorrido em" valor={dataHora(c.ocorrido_em)} />
           <Dado rotulo="Aberto em" valor={dataHora(c.aberto_em)} />
-          <Dado rotulo={`Prazo do diagnóstico (${c.prazo_horas} h corridas)`} valor={dataHora(c.prazo_em)} />
+          <Dado rotulo={`Prazo do diagnóstico · ${prazoHoras(c.prazo_horas)}`} valor={dataHora(c.prazo_em)} />
           <Dado rotulo="Diagnóstico em"
             valor={c.diagnosticado_em ? (
               <span className="dado-diagnostico">

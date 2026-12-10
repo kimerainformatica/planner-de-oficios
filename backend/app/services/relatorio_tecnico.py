@@ -137,7 +137,7 @@ def gerar_pdf_atendimento(chamado: Chamado, agora: datetime, settings: Settings,
     texto_prazo = {SituacaoPrazo.CUMPRIDO: "no prazo", SituacaoPrazo.CUMPRIDO_COM_ATRASO: "com atraso",
                    SituacaoPrazo.ATRASADO: "prazo vencido"}.get(prazo.situacao, "")
     f.indicadores([
-        (f"até o diagnóstico (prazo de {chamado.prazo_horas} h){f' · {texto_prazo}' if texto_prazo else ''}",
+        (f"até o diagnóstico (prazo de {regras.texto_horas(chamado.prazo_horas)}){f' · {texto_prazo}' if texto_prazo else ''}",
          regras.texto_horas(prazo.horas_ate_diagnostico) if prazo.horas_ate_diagnostico is not None else "—", cor_prazo),
         ("do diagnóstico à conclusão",
          regras.texto_horas(chamado.solucao_horas_corridas) if chamado.solucao_horas_corridas is not None else "—", None),

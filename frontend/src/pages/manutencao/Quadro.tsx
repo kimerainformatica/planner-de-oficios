@@ -94,7 +94,7 @@ export function Quadro({ titulo = "Quadro de chamados" }: { titulo?: string }) {
           dica={r.media_horas_diagnostico === null ? undefined : `média de ${horas(r.media_horas_diagnostico)}`} />
         <Resumo rotulo={`Tempo médio de solução (${q.dias} dias)`}
           valor={r.media_horas_solucao === null ? "—" : horas(r.media_horas_solucao)} icone={<Timer size={20} />}
-          dica="do diagnóstico à conclusão, em horas corridas" />
+          dica="do diagnóstico à conclusão, em dias e horas corridos" />
       </div>
 
       <div className="quadro">

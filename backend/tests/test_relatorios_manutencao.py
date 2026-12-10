@@ -11,6 +11,7 @@ from pypdf import PdfReader
 from reportlab.pdfgen.canvas import Canvas
 
 from app.models import PlanoPreventiva, UnidadePeriodo
+from app.services import manutencao as regras
 from app.services.preventivas import ocorrencias
 from tests.test_manutencao import abrir
 from tests.test_preventivas import PLANOS, URL, agenda, datas, plano, realizar
@@ -308,3 +309,17 @@ def test_relatorios_exigem_o_modulo(api, ana):
     for url in (f"{URL}/relatorio", "/api/manutencao/cronograma?ano=2026", "/api/manutencao/cronograma/relatorio?ano=2026",
                 "/api/manutencao/chamados/1/relatorio"):
         assert api.get(url, headers=ana).status_code == 403
+
+
+# ---------- contagem em dias e horas ----------
+
+
+def test_contagem_aponta_dias_e_nao_so_horas(api, paulo):
+    for horas, texto in ((0, "0 min"), (0.25, "15 min"), (6.5, "6 h 30 min"), (23.99, "23 h 59 min"), (23.995, "1 dia"),
+                         (24, "1 dia"), (25.5, "1 dia 1 h 30 min"), (48.5, "2 dias 30 min"), (72, "3 dias"),
+                         (-77, "3 dias 5 h")):
+        assert regras.texto_horas(horas) == texto
+    assert [regras.texto_prazo_horas(h) for h in (12, 24, 36)] == ["12 h", "1 dia (24 h)", "1 dia 12 h (36 h)"]
+    # no registro da abertura
+    c = abrir(api, paulo).json()
+    assert "diagnóstico: 1 dia (24 h), em tempo corrido, até 21/10/2026 10:00." in c["interacoes"][0]["texto"]

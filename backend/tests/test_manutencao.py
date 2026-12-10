@@ -394,7 +394,7 @@ def test_tempo_de_solucao_apos_o_diagnostico_fica_registrado(api, estado, paulo,
     # ter 10:00 → qua 11:30: 25,5 h corridas
     assert (c["solucao_horas_corridas"], c["execucao_horas"]) == (25.5, None)
     conclusao = c["interacoes"][-1]["texto"]
-    assert conclusao.startswith("Fonte trocada") and "Tempo de solução após o diagnóstico: 25 h 30 min." in conclusao
+    assert conclusao.startswith("Fonte trocada") and "Tempo de solução após o diagnóstico: 1 dia 1 h 30 min." in conclusao
 
     estado["agora"] = datetime(2026, 10, 22, 9)
     c = api.post(f"{url}/reabrir", json={"motivo": "Voltou a desligar"}, headers=paulo).json()

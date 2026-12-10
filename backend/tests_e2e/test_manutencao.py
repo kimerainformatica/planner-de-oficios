@@ -4,6 +4,7 @@ E2E_FOTOS=<pasta> guarda uma imagem de cada tela.
 """
 
 import os
+import re
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -11,7 +12,7 @@ from playwright.sync_api import Page, expect
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models import EmpresaManutencao, Modulo, Perfil, Usuario, UsuarioModulo
+from app.models import Chamado, EmpresaManutencao, Modulo, Perfil, StatusChamado, Usuario, UsuarioModulo
 from app.seguranca import gerar_hash_senha
 from app.services import manutencao
 
@@ -105,6 +106,32 @@ def test_do_relatorio_a_conclusao(como, servidor):
         tiago.get_by_role("button", name="Relatório (PDF)").click()
     assert baixado.value.suggested_filename == f"atendimento-CH-{cid:05d}.pdf"
     foto(tiago, "concluido")
+
+
+def test_contagem_em_dias_e_horas(como, servidor, url_banco):
+    paulo = como("paulo", "/manutencao/chamados")
+    atrasado, em_execucao = chamado(paulo, servidor, "Autoclave parada"), chamado(paulo, servidor, "Cadeira sem água")
+    agora = datetime.now().replace(second=0, microsecond=0)
+    engine = create_engine(url_banco)
+    with Session(engine) as db:
+        a, e = db.get(Chamado, atrasado), db.get(Chamado, em_execucao)
+        a.aberto_em, a.prazo_em = agora - timedelta(days=4, hours=2), agora - timedelta(days=3, hours=2)
+        e.aberto_em, e.prazo_em = agora - timedelta(days=9), agora - timedelta(days=8)
+        e.diagnosticado_em, e.status = agora - timedelta(days=7, hours=5), StatusChamado.EM_ATENDIMENTO
+        db.commit()
+    engine.dispose()
+
+    marta = como("marta", "/manutencao/quadro")
+    expect(marta.get_by_text(re.compile(r"atrasado há 3 dias 2 h"))).to_be_visible()
+    expect(marta.get_by_text(re.compile(r"em execução há 7 dias 5 h"))).to_be_visible()
+    foto(marta, "quadro-dias")
+    marta.goto(f"{servidor}/manutencao/chamados/{em_execucao}")
+    expect(marta.get_by_text("Prazo do diagnóstico · 1 dia (24 h)")).to_be_visible()
+    expect(marta.get_by_text(re.compile(r"1 dia 19 h após a abertura")).first).to_be_visible()
+    foto(marta, "chamado-dias")
+    celular = como("marta", "/manutencao/quadro", largura=390, altura=844, celular=True)
+    expect(celular.get_by_text(re.compile(r"atrasado há 3 dias 2 h"))).to_be_visible()
+    foto(celular, "quadro-dias-celular")
 
 
 def test_preventivas_do_plano_ao_cronograma(como, servidor):

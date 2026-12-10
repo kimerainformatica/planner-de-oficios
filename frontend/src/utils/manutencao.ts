@@ -67,13 +67,22 @@ export const ROTULO_PAPEL_MANUTENCAO: Record<Perfil, string> = {
   TECNICO: "Técnico",
 };
 
-/** 1,5 → "1 h 30 min"; 26 → "26 h" */
+/** Duração em dias, horas e minutos: 1,5 → "1 h 30 min"; 26 → "1 dia 2 h"; 72 → "3 dias". O mesmo texto do servidor (texto_horas). */
 export function horas(h: number): string {
   const total = Math.round(Math.abs(h) * 60);
-  const hh = Math.floor(total / 60);
+  const dias = Math.floor(total / 1440);
+  const hh = Math.floor((total % 1440) / 60);
   const mm = total % 60;
-  if (hh === 0) return `${mm} min`;
-  return mm ? `${hh} h ${mm} min` : `${hh} h`;
+  const partes = [];
+  if (dias) partes.push(dias === 1 ? "1 dia" : `${dias} dias`);
+  if (hh) partes.push(`${hh} h`);
+  if (mm || !total) partes.push(`${mm} min`);
+  return partes.join(" ");
+}
+
+/** Prazo definido em horas: 12 → "12 h"; 24 → "1 dia (24 h)". */
+export function prazoHoras(h: number): string {
+  return h < 24 ? `${h} h` : `${horas(h)} (${h} h)`;
 }
 
 /** Texto curto do prazo de um chamado ainda sem diagnóstico. */
