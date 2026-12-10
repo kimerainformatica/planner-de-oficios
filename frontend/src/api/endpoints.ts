@@ -45,7 +45,8 @@ import type {
   VerificacaoArquivos,
 } from "../types";
 import type {
-  Avisos, FiltrosPreventiva, PaginaPreventivas, PlanoPreventiva, Preventiva, Unidade,
+  Avisos, Cronograma, FiltrosPreventiva, ItemChecklist, ModeloPlano, PaginaPreventivas, PlanoPreventiva, Preventiva,
+  ResultadoChamado, SituacaoEquipamento, Unidade,
 } from "../types";
 import type {
   Assinante, CamposDocumento, Documento, EtapaDocumento, ModeloDocumento, ModeloEntrada, PaginaDocumentos,
@@ -149,11 +150,15 @@ export const analise = (filtros: Filtros) => api<Analise>("/dashboard/analise", 
 
 /** Baixa o relatório do painel (mesmos filtros) e devolve o arquivo pronto para salvar. */
 export async function exportarPainel(formato: "xlsx" | "pdf", filtros: Filtros) {
-  const resposta = await requisicao("/dashboard/exportar", { params: { ...filtros, formato } });
+  return comNome(await requisicao("/dashboard/exportar", { params: { ...filtros, formato } }), formato, "oficios");
+}
+
+/** Arquivo gerado pelo servidor, com o nome que ele deu (ou o padrão). */
+async function comNome(resposta: Response, formato: "xlsx" | "pdf", padrao: string) {
   const nome = /filename="([^"]+)"/.exec(resposta.headers.get("Content-Disposition") ?? "")?.[1];
   const tipo =
     formato === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  return { blob: new Blob([await resposta.arrayBuffer()], { type: tipo }), nome: nome ?? `oficios.${formato}` };
+  return { blob: new Blob([await resposta.arrayBuffer()], { type: tipo }), nome: nome ?? `${padrao}.${formato}` };
 }
 
 // ---------- anexos ----------
@@ -382,8 +387,16 @@ export function anexarRelatorioExterno(interacaoId: number, arquivo: File, motiv
   return api<ChamadoDetalhe>(`/manutencao/interacoes/${interacaoId}/arquivo`, { method: "PUT", body: corpo });
 }
 
-export const concluirChamado = (id: number, texto?: string) =>
-  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/concluir`, { method: "POST", body: json({ texto: texto || null }) });
+export interface ConclusaoForm {
+  texto: string;
+  resultado: ResultadoChamado;
+  situacao_final: SituacaoEquipamento | null;
+  pendencias: string | null;
+  concluido_em: string | null;
+}
+
+export const concluirChamado = (id: number, dados: ConclusaoForm) =>
+  api<ChamadoDetalhe>(`/manutencao/chamados/${id}/concluir`, { method: "POST", body: json(dados) });
 
 export const reabrirChamado = (id: number, motivo: string) =>
   api<ChamadoDetalhe>(`/manutencao/chamados/${id}/reabrir`, { method: "POST", body: json({ motivo }) });
@@ -406,6 +419,10 @@ export async function baixarRelatorioPdf(relatorioId: number): Promise<Blob> {
   const resposta = await requisicao(`/manutencao/relatorios/${relatorioId}/pdf`, { params: { bruto: true } });
   return new Blob([await resposta.arrayBuffer()], { type: "application/pdf" });
 }
+
+/** O chamado inteiro num PDF: prazos, diagnóstico, peças, conclusão, fotos e os relatórios externos no fim. */
+export const baixarRelatorioAtendimento = async (chamadoId: number) =>
+  comNome(await requisicao(`/manutencao/chamados/${chamadoId}/relatorio`, { params: { bruto: true } }), "pdf", "atendimento");
 
 export const atualizarUsuario = (
   id: number,
@@ -473,7 +490,8 @@ export const listarPlanosPreventiva = () => api<PlanoPreventiva[]>("/manutencao/
 
 export type PlanoForm = Pick<
   PlanoPreventiva,
-  "titulo" | "descricao" | "local" | "equipamento" | "intervalo" | "unidade" | "inicio" | "tolerancia_dias"
+  "titulo" | "descricao" | "local" | "equipamento" | "intervalo" | "unidade" | "inicio" | "tolerancia_dias" | "itens"
+  | "dia_util"
 >;
 
 export const criarPlanoPreventiva = (dados: PlanoForm & { empresa_id: number }) =>
@@ -493,12 +511,15 @@ export const listarPreventivas = (f: FiltrosPreventiva) =>
 /** Registra a realização da preventiva, com a evidência (arquivo) opcional. */
 export function realizarPreventiva(
   id: number,
-  dados: { realizada_em: string; executor?: string; observacao?: string; arquivo?: File | null },
+  dados: {
+    realizada_em: string; executor?: string; observacao?: string; checklist?: ItemChecklist[]; arquivo?: File | null;
+  },
 ) {
   const corpo = new FormData();
   corpo.append("realizada_em", dados.realizada_em);
   if (dados.executor) corpo.append("executor", dados.executor);
   if (dados.observacao) corpo.append("observacao", dados.observacao);
+  if (dados.checklist?.length) corpo.append("checklist", json(dados.checklist));
   if (dados.arquivo) corpo.append("arquivo", dados.arquivo);
   return api<Preventiva>(`/manutencao/preventivas/${id}/realizar`, { method: "POST", body: corpo });
 }
@@ -514,6 +535,29 @@ export const preventivaNaoRealizada = (id: number, motivo: string) =>
 
 export const reabrirPreventiva = (id: number) =>
   api<Preventiva>(`/manutencao/preventivas/${id}/reabrir`, { method: "POST" });
+
+/** Muda a data de uma preventiva programada; a data do cronograma e o motivo ficam guardados. */
+export const reagendarPreventiva = (id: number, dados: { data: string; motivo: string }) =>
+  api<Preventiva>(`/manutencao/preventivas/${id}/reagendar`, { method: "POST", body: json(dados) });
+
+/** Ordem de serviço (programada) ou comprovante (já registrada), em PDF. */
+export const baixarFichaPreventiva = async (p: Preventiva) =>
+  comNome(await requisicao(`/manutencao/preventivas/${p.id}/ficha`), "pdf", `preventiva-${p.codigo}`);
+
+/** Relatório do período, com os mesmos filtros da agenda. */
+export const exportarPreventivas = async (formato: "xlsx" | "pdf", f: FiltrosPreventiva) =>
+  comNome(await requisicao("/manutencao/preventivas/relatorio", {
+    params: { ...f, aguardando_ateste: f.aguardando_ateste || undefined, formato },
+  }), formato, "preventivas");
+
+export const verCronograma = (f: { ano: number; empresa_id?: number }) =>
+  api<Cronograma>("/manutencao/cronograma", { params: f });
+
+export const exportarCronograma = async (formato: "xlsx" | "pdf", f: { ano: number; empresa_id?: number }) =>
+  comNome(await requisicao("/manutencao/cronograma/relatorio", { params: { ...f, formato } }), formato,
+    `cronograma-preventivas-${f.ano}`);
+
+export const modelosPreventiva = () => api<ModeloPlano[]>("/manutencao/modelos-preventiva");
 
 export async function baixarEvidenciaPreventiva(p: Preventiva): Promise<Blob> {
   const resposta = await requisicao(`/manutencao/preventivas/${p.id}/arquivo`, { params: { bruto: true } });

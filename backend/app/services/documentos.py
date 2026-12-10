@@ -558,7 +558,7 @@ def arquivo_timbrado(settings: Settings, parte: str) -> Path | None:
 
 
 @lru_cache
-def _fontes() -> dict[str, str]:
+def fontes_pdf() -> dict[str, str]:
     """Arial e Times New Roman do sistema; sem elas, as equivalentes embutidas do PDF (Helvetica e Times)."""
     pastas = [Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/msttcorefonts"),
               Path("/usr/share/fonts/truetype/ms-fonts")]
@@ -590,7 +590,7 @@ MARGEM_LAT, MARGEM_INF = 3 * cm, 2.5 * cm
 
 class _Estilos:
     def __init__(self, recuo_cm: float):
-        f = _fontes()
+        f = fontes_pdf()
         self.simples = ParagraphStyle("simples", fontName=f["arial"], fontSize=12, leading=14)
         self.cab = ParagraphStyle("cab", parent=self.simples, leading=18, alignment=TA_JUSTIFY)  # 1,5
         self.direita = ParagraphStyle("direita", parent=self.simples, alignment=TA_RIGHT)
@@ -1131,7 +1131,7 @@ def _desenhar_pagina(doc: Documento, settings: Settings, url_verificacao: str | 
     `tamanho` e `margem`: os da página (a deitada, do controlado, tem margem lateral menor)."""
     cabecalho = arquivo_timbrado(settings, "cabecalho")
     fundo = arquivo_timbrado(settings, "fundo")
-    f = _fontes()
+    f = fontes_pdf()
     estilos = _Estilos(0) if controle else None
     largura_p, altura_p = tamanho
     marca = {StatusDocumento.RASCUNHO: ("RASCUNHO", colors.Color(0.55, 0.55, 0.55, alpha=0.16)),

@@ -30,6 +30,7 @@ from app.models import (
     Modulo,
     Oficio,
     Perfil,
+    ResultadoChamado,
     StatusChamado,
     StatusOficio,
     TipoInteracao,
@@ -151,6 +152,13 @@ ROTULO_STATUS = {
 }
 
 
+ROTULO_RESULTADO = {
+    ResultadoChamado.RESOLVIDO: "Resolvido",
+    ResultadoChamado.PROVISORIO: "Resolvido provisoriamente",
+    ResultadoChamado.NAO_RESOLVIDO: "Encerrado sem solução",
+}
+
+
 # ---------- linha do tempo ----------
 
 
@@ -231,6 +239,31 @@ def interacao_do_diagnostico(chamado: Chamado) -> ChamadoInteracao | None:
     """A resposta técnica ou o relatório que contou como o primeiro diagnóstico."""
     return next((i for i in chamado.interacoes
                  if i.tipo in (TipoInteracao.DIAGNOSTICO, TipoInteracao.RELATORIO)), None)
+
+
+def validar_data_conclusao(chamado: Chamado, quando: datetime, agora: datetime) -> datetime:
+    """Quando o serviço terminou: entre o último diagnóstico ou complemento e agora."""
+    quando = quando.replace(tzinfo=None, second=0, microsecond=0)
+    if quando > agora + timedelta(minutes=10):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A data da conclusão não pode estar no futuro")
+    ultimo = max([chamado.diagnosticado_em] + [i.ocorrido_em for i in chamado.interacoes if i.ocorrido_em is not None
+                                               and i.tipo in (TipoInteracao.DIAGNOSTICO, TipoInteracao.RELATORIO)])
+    if quando < ultimo.replace(second=0, microsecond=0):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"A conclusão não pode ser anterior ao último registro técnico ({ultimo:%d/%m/%Y %H:%M})")
+    return max(quando, ultimo)
+
+
+def validar_termino(atendido: datetime, termino: datetime | None, agora: datetime) -> datetime | None:
+    """Fim do atendimento do relatório: depois do começo e não no futuro."""
+    if termino is None:
+        return None
+    termino = termino.replace(tzinfo=None, second=0, microsecond=0)
+    if termino < atendido.replace(second=0, microsecond=0):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "O término não pode ser anterior ao início do atendimento")
+    if termino > agora + timedelta(minutes=10):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "O término do atendimento não pode estar no futuro")
+    return termino
 
 
 def horas_entre(inicio: datetime, fim: datetime) -> float:

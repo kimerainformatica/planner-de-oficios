@@ -1,5 +1,6 @@
 import type {
-  Perfil, SituacaoEquipamento, SituacaoPrazo, SituacaoPreventiva, StatusChamado, TipoInteracao, UnidadePeriodo,
+  Perfil, ResultadoChamado, ResultadoItem, SituacaoEquipamento, SituacaoPrazo, SituacaoPreventiva, StatusChamado,
+  TipoInteracao, UnidadePeriodo,
 } from "../types";
 
 export const ROTULO_STATUS_CHAMADO: Record<StatusChamado, string> = {
@@ -37,6 +38,25 @@ export const ROTULO_EQUIPAMENTO: Record<SituacaoEquipamento, string> = {
   PARADO: "Parado / fora de operação",
   AGUARDANDO_PECA: "Aguardando peça",
   NAO_SE_APLICA: "Não se aplica",
+};
+
+export const ROTULO_RESULTADO: Record<ResultadoChamado, string> = {
+  RESOLVIDO: "Resolvido",
+  PROVISORIO: "Resolvido provisoriamente",
+  NAO_RESOLVIDO: "Não resolvido",
+};
+
+export const CLASSE_RESULTADO: Record<ResultadoChamado, string> = {
+  RESOLVIDO: "chamado-prazo-CUMPRIDO",
+  PROVISORIO: "chamado-prazo-VENCENDO",
+  NAO_RESOLVIDO: "chamado-prazo-ATRASADO",
+};
+
+export const ROTULO_ITEM: Record<ResultadoItem, string> = {
+  C: "Conforme",
+  NC: "Não conforme",
+  PC: "Parcialmente conforme",
+  NA: "Não se aplica",
 };
 
 /** Papel nas Manutenções Integradas: o cliente é o "operacional". */

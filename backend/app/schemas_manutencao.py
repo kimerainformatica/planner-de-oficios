@@ -2,9 +2,18 @@
 
 from datetime import date, datetime
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from app.models import Destinatario, Perfil, SituacaoEquipamento, StatusChamado, StatusOficio, TipoAnexo, TipoInteracao
+from app.models import (
+    Destinatario,
+    Perfil,
+    ResultadoChamado,
+    SituacaoEquipamento,
+    StatusChamado,
+    StatusOficio,
+    TipoAnexo,
+    TipoInteracao,
+)
 from app.schemas import Esquema
 from app.services.manutencao import SituacaoPrazo
 
@@ -75,6 +84,7 @@ class ChamadoOut(Esquema):
     prazo: PrazoOut
     # Tempo de solução: do diagnóstico até a conclusão, em horas corridas (gravado ao concluir)
     solucao_horas_corridas: float | None = None
+    resultado: ResultadoChamado | None = None  # informado na conclusão
     execucao_horas: float | None = None  # em aberto e já diagnosticado: horas corridas desde o diagnóstico
     oficios_pendentes: int = 0  # solicitações de peças/equipamentos ainda não entregues
     oficios_resumo: list["OficioResumo"] = []  # nº e status de cada ofício (cartões do quadro)
@@ -88,6 +98,7 @@ class RelatorioOut(Esquema):
     empresa: EmpresaResumo
     criado_em: datetime
     atendido_em: datetime
+    termino_em: datetime | None = None
     equipamento: str | None
     identificacao: str | None
     diagnostico: str
@@ -165,6 +176,11 @@ class OficioDisponivel(Esquema):
 class ChamadoDetalhe(ChamadoOut):
     interacoes: list[InteracaoOut]
     oficios: list[OficioVinculado] = []
+    # Conclusão
+    solucao: str | None = None
+    situacao_final: SituacaoEquipamento | None = None
+    pendencias: str | None = None
+    concluido_por: PessoaOut | None = None
     pode_solicitar_pecas: bool = False
     # O que quem consulta pode fazer agora (a tela mostra só os botões permitidos)
     pode_assumir: bool
@@ -216,6 +232,7 @@ class RelatorioAtualizar(Esquema):
     """Edição do relatório técnico. Só os campos enviados mudam."""
 
     atendido_em: datetime | None = None
+    termino_em: datetime | None = None
     equipamento: str | None = Field(default=None, max_length=120)
     identificacao: str | None = Field(default=None, max_length=120)
     diagnostico: str | None = Field(default=None, min_length=5, max_length=10000)
@@ -237,11 +254,25 @@ class Motivo(Esquema):
 
 
 class Conclusao(Esquema):
-    texto: str | None = Field(default=None, max_length=5000, description="Resumo da solução")
+    """O que foi feito e como ficou. Vai para o relatório de atendimento."""
+
+    texto: str = Field(min_length=5, max_length=5000, description="Solução: o que foi feito para resolver")
+    resultado: ResultadoChamado = ResultadoChamado.RESOLVIDO
+    situacao_final: SituacaoEquipamento | None = None
+    pendencias: str | None = Field(default=None, max_length=5000, description="O que ficou faltando (obrigatório se "
+                                   "o problema não foi resolvido de vez)")
+    concluido_em: datetime | None = Field(default=None, description="Quando o serviço terminou (padrão: agora)")
+
+    @model_validator(mode="after")
+    def _pendencias_quando_falta(self):
+        if self.resultado != ResultadoChamado.RESOLVIDO and len(self.pendencias or "") < 3:
+            raise ValueError("Diga o que ficou pendente")
+        return self
 
 
 class RelatorioCriar(Esquema):
     atendido_em: datetime | None = Field(default=None, description="Data e hora do atendimento (padrão: agora)")
+    termino_em: datetime | None = Field(default=None, description="Fim do atendimento (opcional)")
     equipamento: str | None = Field(default=None, max_length=120)
     identificacao: str | None = Field(default=None, max_length=120)
     diagnostico: str = Field(min_length=5, max_length=10000)
